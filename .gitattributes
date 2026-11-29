@@ -8,3 +8,5 @@
 
 # Preserve upstream license text, including its original spacing.
 assets/fonts/**/OFL.txt -text -whitespace
+
+/distribution/SkiaSharp-Licenses/* -text -whitespace

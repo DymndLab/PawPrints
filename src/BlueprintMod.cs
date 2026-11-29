@@ -81,7 +81,12 @@ public sealed partial class BlueprintMod
         try
         {
             var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(VehicleEditor).Assembly.Location)));
-            if (hash != SupportedHash)
+            string expectedHash = SupportedHash;
+#if PAWPRINTS_PORTABLE_RENDERING
+            if (OperatingSystem.IsLinux())
+                expectedHash = "614B72F7DF876A3BFFEF222BE6A095F633FC4B25AA895F0FAFBFC569BD2675E0";
+#endif
+            if (hash != expectedHash)
                 throw new NotSupportedException(
                     $"PawPrints requires the inspected KSA build {SupportedBuild}. Installed KSA.dll SHA-256: {hash}. No patches applied.");
             // StarMap resolves both -InstancePath and its environment override here.
@@ -223,6 +228,7 @@ public sealed partial class BlueprintMod
             return;
         try
         {
+            captureFailureMessage = null;
             PrintDiagnostics.Record("generate.capture.begin");
             status = "Capturing current craft";
             composingLabels = false;
@@ -275,7 +281,7 @@ public sealed partial class BlueprintMod
                 return result;
             });
         }
-        catch (Exception e) { capturedCraft = null; renderAppliesSettings = false; PrintDiagnostics.Error("generate.capture", e); ReportFailure("Export unavailable: " + e.Message); Console.WriteLine("[PawPrints] " + e); }
+        catch (Exception e) { capturedCraft = null; renderAppliesSettings = false; PrintDiagnostics.Error("generate.capture", e); ReportCaptureFailure(e.Message); Console.WriteLine("[PawPrints] " + e); }
     }
 
 

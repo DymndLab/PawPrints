@@ -90,10 +90,10 @@ foreach (string file in args.Skip(1))
     var resultType = result.GetType();
     Console.WriteLine($"PASS packaged {Path.GetExtension(file)}: {resultType.GetProperty("Width")!.GetValue(result)} x {resultType.GetProperty("Height")!.GetValue(result)}");
 }
-if (assembly.GetReferencedAssemblies().Any(a => a.Name == "SkiaSharp") ||
-    Directory.EnumerateFiles(package, "*Skia*", SearchOption.AllDirectories).Any())
-    throw new Exception("Unexpected image-library dependency in package");
-Console.WriteLine("PASS Windows PNG decoding without bundled image-codec libraries.");
+if (!assembly.GetReferencedAssemblies().Any(a => a.Name == "SkiaSharp") ||
+    !File.Exists(Path.Combine(package, "SkiaSharp.dll")) || !File.Exists(Path.Combine(package, "libSkiaSharp.so")))
+    throw new Exception("Missing Linux drawing backend");
+Console.WriteLine("PASS Windows PNG decoding and shared package contents.");
 
 var fonts = assembly.GetType("Blueprint.Rendering.InitialsFont", true)!;
 var names = (string[])fonts.GetField("Names", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;

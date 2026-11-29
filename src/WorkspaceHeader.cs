@@ -19,6 +19,7 @@ public sealed partial class BlueprintMod
         }
         if (open)
             PrintDiagnostics.State("editor", "closed");
+        captureFailureMessage = null;
         open = false;
         workspaceEditor = null;
         annotationKeysActive = spaceHeld = panning = false;
@@ -96,6 +97,7 @@ public sealed partial class BlueprintMod
             ImGui.SameLine();
             ImGui.Text(exportProgress?.Latest.Label ?? "Preparing PNG");
         }
+        DrawCaptureFailure();
         if (DrawingHasUnsavedChanges) PrintUiText.Wrapped("Unsaved drawing");
     }
 }

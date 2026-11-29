@@ -23,18 +23,29 @@ static class CaptureStatsChecks
         check(limited.Failure == "geometry-census-primitives" && unlimited.Failure == "none",
             "Only the opt-in capture accepts the 100,001st mesh primitive");
 
+        var heavy = new CaptureStats(removeMeshLimit: true);
+        heavy.Begin("Source budget fixture");
+        heavy.Add("truss", 1, false, 7_000_000, 1, true);
+        try { heavy.RequireBudget(false); }
+        catch (InvalidOperationException error)
+        {
+            check(error.Message.Contains("Copying") && error.Message.Contains("192 MiB") && error.Message.Contains("craft file") && error.Message.Contains("PawPrints log"), "Geometry failure names the capture step and memory limit");
+        }
+        check(heavy.Failure == "geometry-source-bytes", "Unlimited meshes still honor the source budget");
         limited.Log(TimeSpan.Zero);
         unlimited.Log(TimeSpan.Zero);
         PrintDiagnostics.Stop();
         string logPath = PrintDiagnostics.CurrentPath!;
         string[] lines = File.ReadAllLines(logPath);
-        string context = lines.Single(line => line.Contains("capture.begin") && line.Contains("mesh_limit=off"))
+        string context = lines.Single(line => line.Contains("capture.begin") && line.Contains("Station B"))
             .Split("capture.begin ")[1];
         check(context.Contains("Station B\\nSecond line") &&
             lines.Count(line => line.Contains("capture.mesh_limit_exceeded " + context)) == 1 &&
             lines.Any(line => line.Contains("budget_failure=none " + context)) &&
             lines.Any(line => line.Contains("budget_failure=geometry-census-primitives") && line.Contains("Station A")),
             "Capture logs identify the craft and limit on refusal, override crossing and completion");
+        check(lines.Any(line => line.Contains("reason=geometry-source-bytes used=224000524 limit=201326592")),
+            "Capture log records the exact refused source estimate and its byte limit");
         File.Delete(logPath);
         logs.Delete();
 

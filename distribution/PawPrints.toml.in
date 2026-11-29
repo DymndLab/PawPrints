@@ -31,7 +31,7 @@ bugtracker = "https://github.com/DymndLab/PawPrints/issues"
 # Tested game-build range for this release.
 game_min = "2026.11.25.5949"
 game_max = "2026.11.25.5949"
-os = ["windows"]
+os = ["windows", "linux"]
 
 [loader]
 id = "StarMap"

@@ -302,6 +302,7 @@ def main():
         permitted_dlls = {
             "PawPrints.dll",
             "BCnEncoder.dll",
+            "SkiaSharp.dll",
         }
         names = [item.filename.casefold() for item in files]
         if len(names) != len(set(names)):
@@ -344,6 +345,12 @@ def main():
             "PawPrints/Logos/README.txt",
             "PawPrints/Font-Licenses/source.json",
         }
+        required.add("PawPrints/libSkiaSharp.so")
+        for notice in ("Managed-LICENSE.txt", "Linux-LICENSE.txt", "Linux-THIRD-PARTY-NOTICES.txt", "README.txt"):
+            path = f"SkiaSharp-Licenses/{notice}"
+            required.add("PawPrints/" + path)
+            if "PawPrints/" + path in archive.namelist() and archive.read("PawPrints/" + path) != contents("distribution/" + path):
+                findings.append({"file": path, "reason": "SkiaSharp notice differs from source"})
         required.update("PawPrints/" + name for name in permitted_dlls)
         required.update(
             f"PawPrints/Font-Licenses/{name}-OFL.txt"

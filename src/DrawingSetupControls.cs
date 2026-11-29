@@ -316,6 +316,7 @@ public sealed partial class BlueprintMod
             BeginDrawingDraft(editor);
         }
         if (DrawDrawingSetupHeader()) return;
+        DrawCaptureFailure();
         ImGui.BeginDisabled(busy);
         if (setupStage == SetupStage.Choose)
             DrawNewDrawingChoices(editor);

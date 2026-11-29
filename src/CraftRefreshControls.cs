@@ -33,6 +33,7 @@ public sealed partial class BlueprintMod
     {
         observedCraft = acceptedCraft = capturedCraft = attemptedRefresh = null;
         missingRoots.Clear();
+        captureFailureMessage = null;
         activeNotice = null;
         missingDetailDelete = replacementDetail = -1;
     }
