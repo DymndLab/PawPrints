@@ -41,6 +41,11 @@ public sealed partial class BlueprintMod
             SaveProfileSettings(profileDefaults with { DetailedExport = detailedExport });
         ImGui.EndDisabled();
         PrintUiStyle.Help("At 4K, retain fine surface lines and shallower creases in the final PNG. Editing uses Normal. This preference is remembered across output sizes.");
+        bool removeMeshLimit = profileDefaults.RemoveMeshLimit;
+        if (ImGui.Checkbox("Remove mesh limit", ref removeMeshLimit) &&
+            SaveProfileSettings(profileDefaults with { RemoveMeshLimit = removeMeshLimit }))
+            PrintDiagnostics.Record($"preference.mesh_limit={(removeMeshLimit ? "off" : "100000")}");
+        PrintUiText.Wrapped("Allows captures above 100,000 mesh primitives. Very large craft can freeze or crash KSA. Memory limits still apply.");
         DrawExportTarget();
         ImGui.BeginDisabled(ControlsLocked || !PrintIsCurrent || ExportRefreshBlock != null);
         if (ImGui.Button("Preview final PNG")) BeginFinalExport(review: true);
@@ -91,6 +96,9 @@ public sealed partial class BlueprintMod
 
         ImGui.Separator();
         PrintUiStyle.SectionHeader("Hotkeys");
+        bool showGuide = !profileDefaults.HideStartupControls;
+        if (ImGui.Checkbox("Show controls on first open each session", ref showGuide))
+            SaveProfileSettings(profileDefaults with { HideStartupControls = !showGuide });
         Shortcut("Open/Close PawPrints", "Ctrl+Alt+P");
         Shortcut("Pan drawing", "Space + drag");
         Shortcut("Zoom (On cursor)", "Mouse wheel");
@@ -115,6 +123,36 @@ public sealed partial class BlueprintMod
         DrawExportFolderActions();
         DrawActivity();
     }
+    static bool startupControlsShown;
+    static void DrawStartupControls()
+    {
+        const string popup = "PawPrints controls";
+        if (!ImGui.IsPopupOpen(popup))
+        {
+            if (startupControlsShown || profileDefaults.HideStartupControls ||
+                ImGui.IsPopupOpen(""u8, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+                return;
+            ImGui.OpenPopup(popup);
+        }
+        CenterDrawingDialog();
+        if (!ImGui.BeginPopupModal(popup, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        try
+        {
+            if (!startupControlsShown) PrintDiagnostics.Record("controls_guide.shown");
+            startupControlsShown = true;
+            ImGui.Text("Right-click to cancel an action.");
+            ImGui.Text("Space + drag to pan.");
+            ImGui.Text("Scroll to zoom at the cursor.");
+            ImGui.Separator();
+            bool hide = profileDefaults.HideStartupControls;
+            if (ImGui.Checkbox("Do not show again", ref hide))
+                SaveProfileSettings(profileDefaults with { HideStartupControls = hide });
+            if (profileMessage != null) PrintUiText.Wrapped(profileMessage);
+            if (ImGui.Button("Got it")) ImGui.CloseCurrentPopup();
+        }
+        finally { ImGui.EndPopup(); }
+    }
+
     static void Shortcut(string action, string keys)
     {
         float right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;

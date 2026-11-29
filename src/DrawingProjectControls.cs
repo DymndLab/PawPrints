@@ -69,7 +69,7 @@ public sealed partial class BlueprintMod
                 {
                     if (revision is not { PartCount: > 0 })
                         throw new InvalidOperationException("Load the vehicle for this editable drawing first.");
-                    capture = CraftCapture.TakeForDrawing(editor, project.Content.Options.Page, sheet, basePrint);
+                    capture = CraftCapture.TakeForDrawing(editor, project.Content.Options.Page, profileDefaults.RemoveMeshLimit, sheet, basePrint);
                     if (ObserveCraft(editor) != revision)
                         throw new InvalidOperationException("The vehicle changed during capture. Open the drawing again.");
                 }

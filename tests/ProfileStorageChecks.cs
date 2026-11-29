@@ -229,6 +229,13 @@ static class ProfileStorageChecks
                 CreatorInitialsSize: 88);
             titleStore.Save(author, "company.png");
             var restored = new TitlePreferenceStore(first).Load()!;
+            Check(!restored.HideStartupControls && !restored.RemoveMeshLimit, "New profiles show the controls guide and enforce the mesh limit");
+            titleStore.Save(restored with { HideStartupControls = true, RemoveMeshLimit = true });
+            var hidden = new TitlePreferenceStore(first).Load()!;
+            Check(hidden.HideStartupControls && hidden.RemoveMeshLimit, "Dismissing the guide and lifting the mesh limit persist across sessions");
+            titleStore.Save(hidden with { HideStartupControls = false });
+            var reenabled = new TitlePreferenceStore(first).Load()!;
+            Check(!reenabled.HideStartupControls && reenabled.RemoveMeshLimit, "Preferences can restore the startup guide independently");
             Check(!restored.DetailedExport, "Detailed export defaults off");
             titleStore.Save(author, "company.png", detailedExport: true);
             Check(new TitlePreferenceStore(first).Load()!.DetailedExport, "Detailed export preference survives a profile reload");

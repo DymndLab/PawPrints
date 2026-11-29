@@ -97,6 +97,7 @@ public sealed partial class BlueprintMod
 #endif
             InitializeExportFolder();
             InitializeTitleBlock();
+            startupControlsShown = profileDefaults.HideStartupControls;
             harmony = new Harmony(Owner);
             harmony.PatchAll(typeof(BlueprintMod).Assembly);
             enabled = true;
@@ -231,7 +232,7 @@ public sealed partial class BlueprintMod
             bool refresh = !startFresh && sheet?.PoseSource != null && ReferenceEquals(sourceEditor, editor) &&
                 sourceCraft == editor.EditingSpace.Id && acceptedCraft != revision;
             var options = setupOptions ?? Options;
-            var capture = CraftCapture.TakeForDrawing(editor, options.Page, sheet, basePrint);
+            var capture = CraftCapture.TakeForDrawing(editor, options.Page, profileDefaults.RemoveMeshLimit, sheet, basePrint);
             if (revision != ObserveCraft(editor))
                 throw new InvalidOperationException("The vehicle changed during capture. Generate PawPrint to try again.");
             PrintDiagnostics.Record("generate.capture.complete");
@@ -582,6 +583,7 @@ public sealed partial class BlueprintMod
                     if (setupStage != SetupStage.Editing)
                     {
                         DrawDrawingSetup(editor);
+                        DrawStartupControls();
                         return;
                     }
                     if (!ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) &&
@@ -638,6 +640,7 @@ public sealed partial class BlueprintMod
                     DrawExportFolderDialog();
                     DrawFinalExport();
                     DrawActivityToast();
+                    DrawStartupControls();
                     PollLivePreview();
                 }
                 else

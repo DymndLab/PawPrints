@@ -4,13 +4,24 @@ using Blueprint.Rendering;
 
 // Measured geometry is kept independently of admission. A refused craft still
 // gets a complete census when the bounded traversal reaches the last primitive.
-sealed class CaptureStats
+sealed class CaptureStats(bool removeMeshLimit = false)
 {
     internal const int PrimitiveLimit = 100_000;
     const long MiB = 1024 * 1024;
     const long SourceLimit = 192 * MiB;
     const long DecodedMaterialLimit = 384 * MiB;
     const long WorkingMaterialLimit = 512 * MiB;
+
+    static long nextCaptureId;
+    readonly long captureId = Interlocked.Increment(ref nextCaptureId);
+    string craftLabel = "null";
+    string LogContext => $"capture_id={captureId} craft={craftLabel} mesh_limit={(removeMeshLimit ? "off" : "100000")}";
+
+    public void Begin(string? craftName)
+    {
+        craftLabel = System.Text.Json.JsonSerializer.Serialize(craftName is { Length: > 120 } ? craftName[..120] : craftName);
+        PrintDiagnostics.Record($"capture.begin {LogContext}");
+    }
 
     sealed class Layer
     {
@@ -58,7 +69,9 @@ sealed class CaptureStats
         if (internalPart) count.Interior += vertices;
         else count.Exterior += vertices;
         templates[template] = count;
-        if (exterior.Primitives + interior.Primitives > PrimitiveLimit)
+        if (removeMeshLimit && exterior.Primitives + interior.Primitives == PrimitiveLimit + 1)
+            PrintDiagnostics.Record($"capture.mesh_limit_exceeded {LogContext} primitives={PrimitiveLimit + 1}");
+        if (!removeMeshLimit && exterior.Primitives + interior.Primitives > PrimitiveLimit)
             Reject("geometry-census-primitives", exterior.Primitives + interior.Primitives, PrimitiveLimit, "mesh primitives in the bounded census");
     }
 
@@ -133,12 +146,13 @@ sealed class CaptureStats
     void Reject(string code, long used, long limit, string unit)
     {
         Failure = code;
-        throw new InvalidOperationException($"Craft exceeds export budget: {used:N0} {unit} (limit: {limit:N0}). See PawPrints diagnostics.");
+        string hint = code == "geometry-census-primitives" ? " To try this craft, enable Remove mesh limit in Preferences and generate again." : "";
+        throw new InvalidOperationException($"Craft exceeds export budget: {used:N0} {unit} (limit: {limit:N0}). See PawPrints diagnostics.{hint}");
     }
 
     public void Log(TimeSpan elapsed)
     {
-        PrintDiagnostics.Record($"capture.geometry census={(Complete ? "complete" : "partial")} exterior_vertices={exterior.Vertices} exterior_triangles={exterior.Triangles} exterior_primitives={exterior.Primitives} exterior_parts={exterior.Parts.Count} interior_vertices={interior.Vertices} interior_triangles={interior.Triangles} interior_primitives={interior.Primitives} interior_parts={interior.Parts.Count} unique_primitives={exterior.UniquePrimitives + interior.UniquePrimitives} unique_vertices={exterior.UniqueVertices + interior.UniqueVertices} unique_triangles={exterior.UniqueTriangles + interior.UniqueTriangles} census_mesh_parts={exterior.Parts.Count + interior.Parts.Count(id => !exterior.Parts.Contains(id))} captured_parts={CapturedParts} interior_omitted={InteriorOmitted} interior_failure={InteriorFailure} estimated_source_bytes={SourceBytes(true)} estimated_geometry_working_bytes={WorkingGeometryBytes(true)} material_count={exterior.Materials + interior.Materials} raw_material_bytes={exterior.RawBytes + interior.RawBytes} decoded_material_bytes={exterior.DecodedBytes + interior.DecodedBytes} retained_estimate_bytes={RetainedBytes} pixel_working_estimate_bytes={CandidatePixelBytes} peak_estimate_bytes={EstimatedPeakBytes} census_ms={CensusMilliseconds} elapsed_ms={(long)elapsed.TotalMilliseconds} copy_ms={CopyMilliseconds} budget_failure={Failure}");
+        PrintDiagnostics.Record($"capture.geometry census={(Complete ? "complete" : "partial")} exterior_vertices={exterior.Vertices} exterior_triangles={exterior.Triangles} exterior_primitives={exterior.Primitives} exterior_parts={exterior.Parts.Count} interior_vertices={interior.Vertices} interior_triangles={interior.Triangles} interior_primitives={interior.Primitives} interior_parts={interior.Parts.Count} unique_primitives={exterior.UniquePrimitives + interior.UniquePrimitives} unique_vertices={exterior.UniqueVertices + interior.UniqueVertices} unique_triangles={exterior.UniqueTriangles + interior.UniqueTriangles} census_mesh_parts={exterior.Parts.Count + interior.Parts.Count(id => !exterior.Parts.Contains(id))} captured_parts={CapturedParts} interior_omitted={InteriorOmitted} interior_failure={InteriorFailure} estimated_source_bytes={SourceBytes(true)} estimated_geometry_working_bytes={WorkingGeometryBytes(true)} material_count={exterior.Materials + interior.Materials} raw_material_bytes={exterior.RawBytes + interior.RawBytes} decoded_material_bytes={exterior.DecodedBytes + interior.DecodedBytes} retained_estimate_bytes={RetainedBytes} pixel_working_estimate_bytes={CandidatePixelBytes} peak_estimate_bytes={EstimatedPeakBytes} census_ms={CensusMilliseconds} elapsed_ms={(long)elapsed.TotalMilliseconds} copy_ms={CopyMilliseconds} budget_failure={Failure} {LogContext}");
         foreach (var entry in templates.OrderByDescending(x => x.Value.Exterior + x.Value.Interior).ThenBy(x => x.Key, StringComparer.Ordinal).Take(10))
         {
             string id = new(entry.Key.Take(100).Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' ? c : '_').ToArray());

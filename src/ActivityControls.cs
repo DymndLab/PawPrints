@@ -143,7 +143,7 @@ public sealed partial class BlueprintMod
         try
         {
             string folder = Path.Combine(KSA.Constants.DocumentsFolderPath, "logs");
-            string log = Path.Combine(folder, PrintDiagnostics.LogFileName);
+            string? log = PrintDiagnostics.CurrentPath;
             if (openFile && !File.Exists(log))
             {
                 ReportFailure("No PawPrints log is available yet.");
@@ -154,7 +154,7 @@ public sealed partial class BlueprintMod
                 ReportFailure("No logs folder is available yet.");
                 return;
             }
-            OpenDesktopPath(openFile ? log : folder);
+            OpenDesktopPath(openFile ? log! : folder);
         }
         catch (Exception error)
         {

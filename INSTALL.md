@@ -1,11 +1,11 @@
 # Installation
 
-PawPrints **0.6.2** requires **Windows x64**, **KSA 2026.11.25.5949** and **StarMap 0.5.4**. In Borea, choose PawPrints in the Stable channel for an instance with those versions. Native Linux testing is pending.
+PawPrints **0.6.3** requires **Windows x64**, **KSA 2026.11.25.5949** and **StarMap 0.5.4**. In Borea, choose PawPrints in the Stable channel for an instance with those versions. Native Linux testing is pending.
 
 ## Install with StarMap
 
 1. Close KSA.
-2. Download `PawPrints-0.6.2.zip` from [Releases](https://github.com/DymndLab/PawPrints/releases). Use the mod ZIP; GitHub's source archives contain development files.
+2. Download `PawPrints-0.6.3.zip` from [Releases](https://github.com/DymndLab/PawPrints/releases). Use the mod ZIP; GitHub's source archives contain development files.
 3. Extract its `PawPrints` folder into your StarMap profile's `mods` directory. Keep the packaged libraries and licenses together.
 4. Enable `PawPrints` in that profile's `manifest.toml`, updating an existing entry if present:
 
@@ -51,4 +51,4 @@ Choose **Save PNG** to export the current sheet. At 3840 x 2160 or 2160 x 3840, 
 
 PawPrints requires a loaded craft. An empty editor shows **No vehicle loaded** when hovering its menu entry.
 
-The local diagnostic log is `<active profile>/logs/PawPrints.log`. It records recent actions, capture geometry counts and part template IDs, and error stacks without typed drawing text. Include reproduction steps and the exact PawPrints, KSA and StarMap versions when [reporting a bug](https://github.com/DymndLab/PawPrints/issues). Review [security and local data](https://github.com/DymndLab/PawPrints/blob/main/SECURITY.md) before sharing game logs or crash dumps.
+The local diagnostic log is `<active profile>/logs/PawPrints_DD-MM_HH-MM-SS.log`. Each line has a UTC timestamp. Capture entries include the editor craft name, a capture number for that session, and the active mesh limit. The log also records changes to the mesh-limit preference and when a capture continues beyond 100,000 primitives. It records recent actions, capture geometry counts and part template IDs, and error stacks without typed drawing text. Include reproduction steps and the exact PawPrints, KSA and StarMap versions when [reporting a bug](https://github.com/DymndLab/PawPrints/issues). Review [security and local data](https://github.com/DymndLab/PawPrints/blob/main/SECURITY.md) before sharing game logs or crash dumps.
