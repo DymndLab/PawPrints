@@ -6,6 +6,38 @@ static class CaptureStatsChecks
 {
     public static void Run(Action<bool, string> check)
     {
+        var limited = new CaptureStats();
+        var unlimited = new CaptureStats(removeMeshLimit: true);
+        var logs = Directory.CreateTempSubdirectory("pawprints-capture-");
+        PrintDiagnostics.Start(logs.FullName, "test");
+        limited.Begin("Station A");
+        unlimited.Begin("Station B\nSecond line");
+        for (int i = 0; i < CaptureStats.PrimitiveLimit; i++)
+        {
+            limited.Add("strut", 1, false, 3, 1, i == 0);
+            unlimited.Add("strut", 1, false, 3, 1, i == 0);
+        }
+        try { limited.Add("strut", 1, true, 3, 1, false); }
+        catch (InvalidOperationException) { }
+        unlimited.Add("strut", 1, true, 3, 1, false);
+        check(limited.Failure == "geometry-census-primitives" && unlimited.Failure == "none",
+            "Only the opt-in capture accepts the 100,001st mesh primitive");
+
+        limited.Log(TimeSpan.Zero);
+        unlimited.Log(TimeSpan.Zero);
+        PrintDiagnostics.Stop();
+        string logPath = PrintDiagnostics.CurrentPath!;
+        string[] lines = File.ReadAllLines(logPath);
+        string context = lines.Single(line => line.Contains("capture.begin") && line.Contains("mesh_limit=off"))
+            .Split("capture.begin ")[1];
+        check(context.Contains("Station B\\nSecond line") &&
+            lines.Count(line => line.Contains("capture.mesh_limit_exceeded " + context)) == 1 &&
+            lines.Any(line => line.Contains("budget_failure=none " + context)) &&
+            lines.Any(line => line.Contains("budget_failure=geometry-census-primitives") && line.Contains("Station A")),
+            "Capture logs identify the craft and limit on refusal, override crossing and completion");
+        File.Delete(logPath);
+        logs.Delete();
+
         var stats = new CaptureStats();
         for (uint p = 0; p < 2_000; p++)
             stats.Add("panel", p, false, 1_000, 200, p == 0);

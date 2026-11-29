@@ -127,7 +127,7 @@ PrintDiagnostics.State("settings.tab", "Title Block");
 try { throw new InvalidOperationException("PRIVATE-TEXT-DO-NOT-LOG"); }
 catch (Exception error) { PrintDiagnostics.Error("probe", error); }
 string live;
-using (var reader = new StreamReader(new FileStream(Path.Combine(logs, PrintDiagnostics.LogFileName), FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+using (var reader = new StreamReader(new FileStream(PrintDiagnostics.CurrentPath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
     live = reader.ReadToEnd();
 if (live.Contains("PRIVATE-TEXT") || !live.Contains("InvalidOperationException")
     || live.Split("settings.tab=Title Block").Length != 2)
@@ -136,22 +136,22 @@ for (int i = 0; i < 900; i++)
     PrintDiagnostics.Record("probe " + new string('x', 4000));
 PrintDiagnostics.Stop();
 var files = new DirectoryInfo(logs).GetFiles();
-string LogName(int age) => age == 0 ? PrintDiagnostics.LogFileName : $"{PrintDiagnostics.LogFileName}.{age}";
-var retained = Enumerable.Range(0, 6).Select(LogName).ToHashSet();
-if (!retained.SetEquals(files.Select(f => f.Name)) || files.Any(f => f.Length > 530000))
+if (files.Length != 6 || files.Any(f => !System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"^PawPrints_\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d+)?\.log$") || f.Extension != ".log" || f.Length > 530000))
     throw new Exception("Size rotation must retain the current log and five bounded history files.");
 
+var sessions = new List<string>();
 for (int i = 0; i < 7; i++)
 {
     PrintDiagnostics.Start(logs, $"restart-{i}");
+    sessions.Add(PrintDiagnostics.CurrentPath!);
     PrintDiagnostics.Stop();
 }
-if (!retained.SetEquals(new DirectoryInfo(logs).EnumerateFiles().Select(f => f.Name)) ||
-    Enumerable.Range(0, 6).Any(age =>
-        !File.ReadLines(Path.Combine(logs, LogName(age))).First().Contains($"version=restart-{6 - age} ", StringComparison.Ordinal)))
+if (sessions.Distinct().Count() != 7 || File.Exists(sessions[0]) ||
+    Directory.GetFiles(logs).Length != 6 || Enumerable.Range(1, 6).Any(i =>
+        !File.ReadLines(sessions[i]).First().Contains($"version=restart-{i} ", StringComparison.Ordinal)))
     throw new Exception("Session rotation must retain the five most recent prior logs in order.");
 // An unwritable destination must neither throw nor disrupt other UI work.
-PrintDiagnostics.Start(Path.Combine(logs, PrintDiagnostics.LogFileName, "invalid"), "test");
+PrintDiagnostics.Start(Path.Combine(sessions[^1], "invalid"), "test");
 PrintDiagnostics.Record("ignored-unwritable");
 PrintDiagnostics.Stop();
 Console.WriteLine("PASS local diagnostic flushing, privacy, deduplication, rotation and unwritable-path handling.");

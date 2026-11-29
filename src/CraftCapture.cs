@@ -29,15 +29,16 @@ static class CraftCapture
     // This entire method runs on the editor thread. No game-owned object escapes it.
     public static CapturedCraft Take(VehicleEditor editor) => TakeCancellable(editor, default);
 
-    public static CapturedCraft TakeForDrawing(VehicleEditor editor, PageSize page, params Sheet?[] retained) =>
-        TakeCancellable(editor, default, page, RenderMemory.Retained(retained));
+    public static CapturedCraft TakeForDrawing(VehicleEditor editor, PageSize page, bool removeMeshLimit, params Sheet?[] retained) =>
+        TakeCancellable(editor, default, page, RenderMemory.Retained(retained), removeMeshLimit);
 
-    internal static CapturedCraft TakeCancellable(VehicleEditor editor, CancellationToken token, PageSize? page = null, long retained = 0)
+    internal static CapturedCraft TakeCancellable(VehicleEditor editor, CancellationToken token, PageSize? page = null, long retained = 0, bool removeMeshLimit = false)
     {
-        var stats = new CaptureStats();
+        var stats = new CaptureStats(removeMeshLimit);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            stats.Begin(editor.EditingSpace.Id);
             stats.RetainedBytes = retained;
             stats.CandidatePixelBytes = page.HasValue ? RenderMemory.CandidatePixels(page.Value) : 0;
             return TakeCore(editor, stats, token);

@@ -4,13 +4,13 @@ using System.Text;
 namespace Blueprint;
 
 /// <summary>
-/// Small local breadcrumbs, flushed after each event. Do not pass user text,
-/// paths, craft names or exception messages. Native fail-fast crashes bypass
+/// Small local breadcrumbs, flushed after each event. Do not pass drawing text,
+/// paths or exception messages. Capture records include the escaped craft name. Native fail-fast crashes bypass
 /// managed handlers; Windows crash dumps remain the source of native stacks.
 /// </summary>
 static class PrintDiagnostics
 {
-    public const string LogFileName = "PawPrints.log";
+    public static string? CurrentPath { get { lock (Gate) return file; } }
     const long FileLimit = 512 * 1024;
     const int HistoryCount = 5;
     static readonly object Gate = new();
@@ -29,9 +29,7 @@ static class PrintDiagnostics
             try
             {
                 Directory.CreateDirectory(directory);
-                file = Path.Combine(directory, LogFileName);
-                Rotate();
-                Open();
+                Open(directory);
                 States.Clear();
                 Seen.Clear();
                 if (!hooksInstalled)
@@ -45,17 +43,32 @@ static class PrintDiagnostics
         }
     }
 
-    static void Open() => writer = new StreamWriter(
-        new FileStream(file!, FileMode.Create, FileAccess.Write, FileShare.ReadWrite),
-        new UTF8Encoding(false)) { AutoFlush = true };
-
-    static void Rotate()
+    static void Open(string directory)
     {
-        for (int i = HistoryCount; i >= 1; i--)
+        string stamp = DateTime.UtcNow.ToString("dd-MM_HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture);
+        string path;
+        for (int copy = 1; ; copy++)
         {
-            string source = i == 1 ? file! : file + "." + (i - 1);
-            if (File.Exists(source))
-                File.Move(source, file + "." + i, overwrite: true);
+            string suffix = copy == 1 ? "" : $"_{copy}";
+            path = Path.Combine(directory, $"PawPrints_{stamp}{suffix}.log");
+            try
+            {
+                writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite),
+                    new UTF8Encoding(false)) { AutoFlush = true };
+                break;
+            }
+            catch (IOException) when (File.Exists(path)) { }
+        }
+        file = path;
+        // Only rotate files matching our generated names in the shared logs folder.
+        foreach (string prior in Directory.EnumerateFiles(directory, "PawPrints*.log")
+            .Where(p => p != path && System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p),
+                @"^PawPrints(?:_[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:_[0-9]+)?|-[0-9]{8}-[0-9]{6}-[0-9]{7}Z-[0-9a-f]{8})\.log\z"))
+            .OrderByDescending(File.GetLastWriteTimeUtc).ThenByDescending(p => p.Length).ThenByDescending(p => p, StringComparer.Ordinal).Skip(HistoryCount).ToArray())
+        {
+            try { File.Delete(prior); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -71,8 +84,7 @@ static class PrintDiagnostics
                 {
                     writer.Dispose();
                     writer = null;
-                    Rotate();
-                    Open();
+                    Open(Path.GetDirectoryName(file!)!);
                 }
                 code = code.Replace('\r', ' ').Replace('\n', ' ');
                 if (code.Length > 4096)

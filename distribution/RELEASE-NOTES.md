@@ -1,3 +1,9 @@
+# PawPrints 0.6.3
+
+- On first open each session, a short guide shows how to cancel, pan and zoom. Choose **Do not show again** to hide it, or turn it back on under **Preferences > Hotkeys**.
+- For large craft, **Preferences > Remove mesh limit** lets capture continue past 100,000 mesh primitives. The checkbox defaults to off. Memory budgets apply in either mode.
+- Diagnostic filenames now show the UTC day and time. Capture entries record the craft name, the active mesh limit and when capture continues beyond the default ceiling.
+
 # PawPrints 0.6.2
 
 Supports **Windows x64**, **KSA 2026.11.25.5949**, and **StarMap 0.5.4**. Native Linux testing is pending.
