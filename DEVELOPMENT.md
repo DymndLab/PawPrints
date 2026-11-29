@@ -71,7 +71,7 @@ dotnet tests/package-probe/bin/Release/net10.0/PackageProbe.dll <extracted-PawPr
 
 The probe exercises Windows PNG decoding through the packaged mod and loads all six bundled fonts. It also verifies each embedded font and packaged OFL notice against the pinned font provenance. It does not launch KSA.
 
-Company logos use the built-in Windows PNG decoder through WIC. Image resizing and PNG export are implemented in the renderer; no additional image-codec DLL is packaged. Run the logo suite after changing image validation or resampling.
+Company logos use the built-in Windows PNG decoder through WIC. Image resizing and PNG export are implemented in the renderer; Linux uses the bundled SkiaSharp backend. Run the logo suite after changing image validation or resampling.
 
 `python tools/acceptance.py` prepares a disposable StarMap profile and explicitly launches one game with a separate QA driver. The default drawing scenario can be replaced by `--performance` or `--poses`; `--hold` leaves the game open after completion. `--package <release.zip>` installs and tests an exact copy of the supplied archive after preparing the test profile. The test-only driver is never included in the release. The native suite additionally needs a local `.local/vehicles/Lander_1/vehicle.xml`; stock Gemini7 and Rocket are copied from the installed game. First-use folder selection, focus/keyboard behavior and general UI acceptance still require manual checks in [the manual checklist](tests/manual/checklist.html).
 

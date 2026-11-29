@@ -29,6 +29,24 @@ public sealed partial class BlueprintMod
         noticeUntil = Environment.TickCount64 + 8000;
     }
 
+    static string? captureFailureMessage;
+
+    static void ReportCaptureFailure(string reason)
+    {
+        KeepAcceptedPrintEditable();
+        captureFailureMessage = "Could not generate PawPrint. " + reason;
+        status = captureFailureMessage;
+        AddActivity("capture.failed", captureFailureMessage);
+        PrintDiagnostics.Record("capture.failed");
+    }
+
+    static void DrawCaptureFailure()
+    {
+        if (captureFailureMessage == null) return;
+        PrintUiStyle.Warning(captureFailureMessage);
+        if (ImGui.Button("Dismiss capture error")) captureFailureMessage = null;
+    }
+
     static void ReportFailure(string message)
     {
         string code = message switch

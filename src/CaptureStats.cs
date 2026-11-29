@@ -146,8 +146,15 @@ sealed class CaptureStats(bool removeMeshLimit = false)
     void Reject(string code, long used, long limit, string unit)
     {
         Failure = code;
+        PrintDiagnostics.Record($"capture.budget {LogContext} reason={code} used={used} limit={limit}");
+        const string report = " If you report this large craft, please send the craft file along with your PawPrints log.";
+        if (code is "geometry-source-bytes" or "geometry-render-bytes")
+        {
+            string operation = code == "geometry-source-bytes" ? "Copying" : "Rendering";
+            throw new InvalidOperationException($"{operation} this craft's geometry needs an estimated {(double)used / MiB:N1} MiB (limit: {limit / MiB:N0} MiB). Try a smaller assembly.{report}");
+        }
         string hint = code == "geometry-census-primitives" ? " To try this craft, enable Remove mesh limit in Preferences and generate again." : "";
-        throw new InvalidOperationException($"Craft exceeds export budget: {used:N0} {unit} (limit: {limit:N0}). See PawPrints diagnostics.{hint}");
+        throw new InvalidOperationException($"Craft exceeds export budget: {used:N0} {unit} (limit: {limit:N0}). See PawPrints diagnostics.{hint}{(code is "geometry-census-primitives" or "combined-memory" ? report : "")}");
     }
 
     public void Log(TimeSpan elapsed)

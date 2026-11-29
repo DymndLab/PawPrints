@@ -43,3 +43,17 @@ jobs:
         run: npm --prefix tests/manual test
       - name: Check checklist dependency advisories
         run: npm --prefix tests/manual audit --audit-level=moderate
+
+  linux-rendering:
+    name: Linux drawing backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Exercise Linux PNG decoding, fonts and drawings
+        run: dotnet run --project tests/Blueprint.Tests.csproj -c Release -p:PawPrintsPortableRendering=true -- --portable-rendering /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf

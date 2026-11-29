@@ -50,6 +50,10 @@ subprocess.run(
         "-c",
         "Release",
         "-p:RestoreLockedMode=true",
+        "-p:PawPrintsPortableRendering=true",
+        "-p:RuntimeIdentifier=linux-x64",
+        "-p:SelfContained=false",
+        f"-p:NuGetLockFilePath={project / 'src/packages.shared.lock.json'}",
         "-p:WarningsNotAsErrors=NU1900",
         f"-p:GameDir={game}",
         f"-p:LoaderDir={loader_dir()}",
@@ -63,9 +67,10 @@ package = workspace_path(root, project / "dist/PawPrints")
 if package.exists():
     shutil.rmtree(package)
 package.mkdir(parents=True, exist_ok=True)
-output = project / "src/bin/Release/net10.0"
-for name in ("PawPrints.dll", "PawPrints.deps.json", "BCnEncoder.dll"):
+output = project / "src/bin/Release/net10.0/linux-x64"
+for name in ("PawPrints.dll", "PawPrints.deps.json", "BCnEncoder.dll", "SkiaSharp.dll", "libSkiaSharp.so"):
     shutil.copy2(output / name, package / name)
+shutil.copytree(project / "distribution/SkiaSharp-Licenses", package / "SkiaSharp-Licenses")
 logo_folder = package / "Logos"
 logo_folder.mkdir(exist_ok=True)
 (logo_folder / "README.txt").write_text(

@@ -1,3 +1,8 @@
+# PawPrints 0.6.4
+
+- Native Linux x86-64 and Windows x64 share one package. Keep the entire PawPrints folder together when installing manually.
+- Failed captures now show a dismissible reason. For large craft, the message includes the budget and asks for the craft file and PawPrints log.
+
 # PawPrints 0.6.3
 
 - On first open each session, a short guide shows how to cancel, pan and zoom. Choose **Do not show again** to hide it, or turn it back on under **Preferences > Hotkeys**.
