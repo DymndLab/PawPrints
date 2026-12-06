@@ -35,16 +35,24 @@ var suites = new Dictionary<string, Action>
     ["logos"] = () => CompanyLogoChecks.Run(Check, output),
     ["profile-storage"] = ProfileStorageChecks.Run
 };
+void RunSuite(Action suite)
+{
+    // Rendering fixtures exercise drawing behavior under reproducible memory pressure.
+    // Admission tests supply their own observations for low and unknown headroom.
+    var budget = new Blueprint.Rendering.DrawingMemory("test fixture",
+        Observe: () => new Blueprint.Rendering.Pressure(1L << 30, 8L << 30));
+    budget.Run(() => { suite(); return true; });
+}
 if (args.Length == 0)
 {
     foreach (var suite in suites)
     {
         Console.WriteLine("SUITE " + suite.Key);
-        suite.Value();
+        RunSuite(suite.Value);
     }
 }
 else if (args.Length == 1 && suites.TryGetValue(args[0].TrimStart('-'), out var run))
-    run();
+    RunSuite(run);
 #if PAWPRINTS_PORTABLE_RENDERING
 else if (args.Length == 2 && args[0] == "--portable-rendering")
 {
