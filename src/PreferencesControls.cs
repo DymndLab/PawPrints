@@ -25,27 +25,22 @@ public sealed partial class BlueprintMod
 
     static void DrawPreferencesControls()
     {
-        if (ImGui.Checkbox("Live preview updates", ref livePreviewUpdates))
+        bool live = livePreviewUpdates && !LiveUpdatesPaused;
+        if (ImGui.Checkbox("Live preview updates", ref live))
         {
+            livePreviewUpdates = live;
+            pausedDrawing = null;
+            resumeLiveUpdatesForSession = false;
             livePreviewGate.Reset();
             SaveProfileSettings(profileDefaults with { LivePreviewUpdates = livePreviewUpdates });
         }
-        PrintUiStyle.Help("When on, the PawPrint preview updates as settings change. When off, click Generate PawPrint to apply layout and preference changes.");
+        PrintUiStyle.Help("Redraws the sheet as you change settings. On large craft this can use extra memory and slow the editor. Leave it off to update with Generate PawPrint.");
         ImGui.BeginDisabled(ControlsLocked);
         if (ImGui.Checkbox("Show title block", ref titleBlockVisible))
             RefreshTitleBlock();
         ImGui.EndDisabled();
         ImGui.Separator();
-        ImGui.BeginDisabled(ControlsLocked || !FinalPng.Is4K(Options.OutputPage));
-        if (ImGui.Checkbox("Detailed export", ref detailedExport))
-            SaveProfileSettings(profileDefaults with { DetailedExport = detailedExport });
-        ImGui.EndDisabled();
-        PrintUiStyle.Help("At 4K, retain fine surface lines and shallower creases in the final PNG. Editing uses Normal. This preference is remembered across output sizes.");
-        bool removeMeshLimit = profileDefaults.RemoveMeshLimit;
-        if (ImGui.Checkbox("Remove mesh limit", ref removeMeshLimit) &&
-            SaveProfileSettings(profileDefaults with { RemoveMeshLimit = removeMeshLimit }))
-            PrintDiagnostics.Record($"preference.mesh_limit={(removeMeshLimit ? "off" : "100000")}");
-        PrintUiText.Wrapped("Allows captures above 100,000 mesh primitives. Very large craft can freeze or crash KSA. Memory limits still apply.");
+        DrawDiagnosticPreferences();
         DrawExportTarget();
         ImGui.BeginDisabled(ControlsLocked || !PrintIsCurrent || ExportRefreshBlock != null);
         if (ImGui.Button("Preview final PNG")) BeginFinalExport(review: true);
@@ -104,7 +99,7 @@ public sealed partial class BlueprintMod
         Shortcut("Zoom (On cursor)", "Mouse wheel");
         Shortcut("Undo", "Ctrl+Z");
         Shortcut("Redo", "Ctrl+Y");
-        Shortcut("Flip scale references", "F");
+        Shortcut("Flip Kitten/Banana Reference", "F");
         Shortcut("Delete object", "Delete");
         Shortcut("Object options / cancel placement", "Right-click");
         Shortcut("Deselect", "Click blank paper");

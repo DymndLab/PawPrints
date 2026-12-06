@@ -43,6 +43,8 @@ public sealed partial class BlueprintMod
 
     static void CancelGhost()
     {
+        EndAction(placementAction, "cancelled");
+        placementAction = null;
         ghostCancel?.Cancel();
         ghostCancel?.Dispose();
         ghostCancel = null;
@@ -82,11 +84,14 @@ public sealed partial class BlueprintMod
         DisposeGhosts();
         if (ghostTask?.IsCompleted != true)
             return;
+        var operation = placementAction;
+        placementAction = null;
         var job = ghostTask;
         ghostTask = null;
         try
         {
             ghostPixels = job.GetAwaiter().GetResult();
+            if (ghostPixels.PlacementRatio is { } readyRatio) draftRatio = readyRatio;
             var replacement = new PreviewTexture(ghostPixels.Width, ghostPixels.Height, ghostPixels.Rgba);
             if (ghostTexture != null)
                 retiredGhosts.Add(ghostTexture);
@@ -103,15 +108,23 @@ public sealed partial class BlueprintMod
                 ghostLastBox = new(center.X - ghostPixels.Width / 2f, center.Y - ghostPixels.Height / 2f,
                     ghostPixels.Width, ghostPixels.Height);
             }
+            EndAction(operation, "completed");
             status = "Click to place " + ghostName + ". Right-click cancels.";
         }
-        catch (OperationCanceledException) { }
-        catch (Exception e) { var keep = viewDraft; CancelGhost(); viewDraft = keep; ReportFailure("Placement unavailable: " + e.Message); }
+        catch (MemoryRefusal refusal) { AskMemory(operation, refusal); }
+        catch (OperationCanceledException) { EndAction(operation, "cancelled"); }
+        catch (Exception e) { EndAction(operation, "handled failure", e); var keep = viewDraft; CancelGhost(); viewDraft = keep; ReportFailure("Placement unavailable: " + e.Message); }
     }
 
 
     static void StartGhost(string name, Func<CancellationToken, PlacementPreview> prepare, Action<Box> commit, Func<Box, bool>? valid = null, Func<Box, Box>? position = null, bool wholePage = false, bool retainPreview = false)
     {
+        if (issuing == null)
+        {
+            Action restart = () => StartGhost(name, prepare, commit, valid, position, wholePage, retainPreview);
+            SubmitDrawing("placement", restart, restart);
+            return;
+        }
         var retainedPixels = retainPreview ? ghostPixels : null;
         var retainedTexture = retainPreview ? ghostTexture : null;
         var retainedBox = retainPreview ? ghostLastBox : null;
@@ -129,7 +142,16 @@ public sealed partial class BlueprintMod
         ghostCancel = new();
         var token = ghostCancel.Token;
         long retained = RenderMemory.Retained(sheet, basePrint);
-        ghostTask = Task.Run(() => RenderMemory.InSlot(() => prepare(token), token, retained), token);
+        if (retainedPixels != null)
+            retained += retainedPixels.Rgba.LongLength + (ReferenceEquals(retainedPixels.DraftCurvature, sheet?.MainCurvature)
+                ? 0 : retainedPixels.DraftCurvature?.EstimatedRetainedBytes ?? 0);
+        placementAction = issuing;
+        var page = Options.Page;
+        ghostTask = Task.Run(() => RenderMemory.InSlot(() =>
+        {
+            DrawingMemory.Current.Require("placement", RenderMemory.CandidatePixels(page), retained);
+            return prepare(token);
+        }, token, retained), token);
         status = "Preparing " + name + " preview";
     }
 
@@ -250,15 +272,16 @@ public sealed partial class BlueprintMod
             var z = origin + new float2(box.Right * factor, box.Bottom * factor);
             var draw = ImGui.GetWindowDrawList();
             draw.AddImage(image, a, z);
-            draw.AddRect(a, z, viewDraft != null ? 0xFF44DDFFu : valid ? 0xFF8EDD8Eu : 0xFF7777FFu, 0, ImDrawFlags.None, 2);
+            uint viewColor = PlacementPreviews.ViewColor(sheet!.Options.Theme);
+            draw.AddRect(a, z, viewDraft != null ? viewColor : valid ? 0xFF8EDD8Eu : 0xFF7777FFu, 0, ImDrawFlags.None, 2);
             if (viewDraft is { Parent: null })
                 foreach (var corner in new[] { a, new float2(z.X, a.Y), z, new float2(a.X, z.Y) })
-                    draw.AddRectFilled(corner - new float2(5), corner + new float2(5), 0xFF44DDFF);
+                    draw.AddRectFilled(corner - new float2(5), corner + new float2(5), viewColor);
             DrawAlignmentGuides(factor, origin);
             if (viewDraft is { } draft && (draft.RollDirection >= 0 || !DrawingPlacements.Oblique(draft.Camera)) && draft.Parent is { } parent && document?.Scene.Views.FirstOrDefault(v => v.Id == parent) is { } source)
             {
                 var c = origin + new float2(source.Bounds.Center.X * factor, source.Bounds.Center.Y * factor);
-                draw.AddLine(c, origin + new float2(box.Center.X * factor, (box.Y + (box.Height - (Options.Captions ? ViewCaption.Band : 0)) / 2) * factor), 0x889DDDFF, 1);
+                draw.AddLine(c, origin + new float2(box.Center.X * factor, (box.Y + (box.Height - (Options.Captions ? ViewCaption.Band : 0)) / 2) * factor), (viewColor & 0xFFFFFFu) | 0x88000000u, 1);
             }
             bool confirm = ghostConfirmRequested && ghostTask == null && ghostPress == null;
             if (confirm)
@@ -305,7 +328,10 @@ public sealed partial class BlueprintMod
     }
 
 
-    static void QueueDrawing(DrawingPlacement drawing, bool undo = false, int removed = -1, HashSet<int>? removedViews = null)
+    static void QueueDrawing(DrawingPlacement drawing, bool undo = false, int removed = -1, HashSet<int>? removedViews = null) =>
+        RenderDrawingEdit(drawing, undo, removed, removedViews, null);
+
+    static void RenderDrawingEdit(DrawingPlacement drawing, bool undo, int removed, HashSet<int>? removedViews, PreparedView? preparedView)
     {
         if (busy || sheet?.Scene == null || document == null)
             return;
@@ -355,26 +381,24 @@ public sealed partial class BlueprintMod
         StartRender(token =>
         {
             long started = Stopwatch.GetTimestamp();
-            long allocated = GC.GetAllocatedBytesForCurrentThread();
             var fresh = PosePainting.RenderMain(source, current.Title, options, current.Warnings, poses, token,
-                composeAnnotations: false, previous: priorMain);
+                composeAnnotations: false, previous: priorMain, preparedView: preparedView, deferPreview: true);
             long rendered = Stopwatch.GetTimestamp();
             DrawingPlacements.Validate(fresh.Scene!.Views, options);
             var changed = fresh.Scene.Views.Where(v => current.Scene!.Views.FirstOrDefault(p => p.Id == v.Id)?.Bounds != v.Bounds).ToArray();
             DrawingPlacements.Validate(changed, options, obstacles);
             var result = CompositionRegeneration.Rebuild(fresh, current, token, reuseDetailPixels: options.Page == current.Options.Page);
             long finished = Stopwatch.GetTimestamp();
-            long workerBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
             long tilePixels = fresh.MainInk?.Sum(tile => (long)tile.Width * tile.Height) ?? 0;
-            int reused = fresh.MainInk?.Count(tile => priorMain.MainInk?.Any(old => ReferenceEquals(old.Pixels, tile.Pixels)) == true) ?? 0;
-            PrintDiagnostics.Record($"drawing.edit views={drawing.Views.Length} rasterized_views={drawing.Views.Length - reused} reused_views={reused} details={current.Details.Length} page_pixels={(long)fresh.PixelWidth * fresh.PixelHeight} view_pixels={tilePixels} main_ms={(long)Stopwatch.GetElapsedTime(started, rendered).TotalMilliseconds} compose_ms={(long)Stopwatch.GetElapsedTime(rendered, finished).TotalMilliseconds} worker_allocated_bytes={workerBytes}");
+            int reused = fresh.MainInk?.Count(tile => priorMain.MainInk?.Any(old => ReferenceEquals(old.Pixels, tile.Pixels)) == true || ReferenceEquals(tile.Pixels, preparedView?.Tile.Ink)) ?? 0;
+            PrintDiagnostics.Record($"drawing.edit views={drawing.Views.Length} rasterized_views={drawing.Views.Length - reused} reused_views={reused} details={current.Details.Length} page_pixels={(long)fresh.PixelWidth * fresh.PixelHeight} view_pixels={tilePixels} main_ms={(long)Stopwatch.GetElapsedTime(started, rendered).TotalMilliseconds} compose_ms={(long)Stopwatch.GetElapsedTime(rendered, finished).TotalMilliseconds}");
             return result with
             {
                 RegeneratedBase = null,
                 PoseMain = fresh,
                 Notice = "Drawing updated. Project from any view, or place an independent view. Ctrl+Z undoes this change."
             };
-        });
+        }, preparedView?.RetainedBytes(priorMain.MainCurvature) ?? 0);
     }
 
 
@@ -402,7 +426,7 @@ public sealed partial class BlueprintMod
         {
             var box = CanvasObjects.ContentBounds(document.Scene, document.Labels, new(DrawingObjectKind.View, candidate.Id));
             ImGui.GetWindowDrawList().AddRect(origin + new float2(box.X * factor, box.Y * factor),
-                origin + new float2(box.Right * factor, box.Bottom * factor), 0xFF44DDFF, 0, ImDrawFlags.None, 2);
+                origin + new float2(box.Right * factor, box.Bottom * factor), PlacementPreviews.ViewColor(sheet!.Options.Theme), 0, ImDrawFlags.None, 2);
             PrintUiText.Tooltip("Project from " + DrawingPlacements.Name(candidate));
             if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             {
@@ -433,7 +457,7 @@ public sealed partial class BlueprintMod
                 captureForView = true;
                 captureViewCamera = cameraOverride;
                 Generate(editor);
-                if (renderTask == null)
+                if (pendingScan == null && renderTask == null)
                     captureForView = false;
             }
             return;
@@ -454,7 +478,7 @@ public sealed partial class BlueprintMod
             6 => 1,
             _ => 3
         } : drawing.Views.Length == 0 ? 0 : 4);
-        draftRatio = parent is { } linked ? ProjectionGroups.Ratio(drawing, linked) : DrawingPlacements.SuggestRatio(PartPoses.Exterior(sheet.PoseSource, sheet.PoseSource.Assembly), camera, Options);
+        draftRatio = parent is { } linked ? ProjectionGroups.Ratio(drawing, linked) : 0;
         viewDraft = new(id, camera, .5f, .5f, parent);
         if (parent is { } sourceId)
             viewDraft = DrawingPlacements.Roll(viewDraft, drawing.Views.Single(v => v.Id == sourceId), 0, projectionStyle == 0 ? 3 : 1);
@@ -468,7 +492,7 @@ public sealed partial class BlueprintMod
             return;
         float ratio = draftRatio;
         var source = sheet.PoseSource;
-        var options = Options;
+        var options = Options with { Theme = sheet.Options.Theme };
         var drawing = CurrentDrawing();
         var poses = document.Scene.Poses;
         if (view.RollDirection >= 0 && view.Parent is { } sourceId)
@@ -525,9 +549,14 @@ public sealed partial class BlueprintMod
                 Y = MathF.Round(placed.Y * options.Page.Height - (box.Height - (options.Captions ? ViewCaption.Band : 0)) / 2)
             };
         }
-        var curvature = sheet.MainCurvature;
-        StartGhost("view", token => PlacementPreviews.View(source, view, ratio, options, poses, token, curvature),
-            b => QueueDrawing(Proposed(b)), Valid, Position, retainPreview: ghostPixels != null);
+        var curvature = sheet.MainCurvature ?? (viewDraft != null && ghostName == "view" && ReferenceEquals(source, ghostPixels?.DraftSource) ? ghostPixels?.DraftCurvature : null);
+        PreparedView? prepared = null;
+        StartGhost("view", token =>
+        {
+            if (ratio == 0) ratio = DrawingPlacements.SuggestRatio(PartPoses.Exterior(source, source.Assembly), view.Camera, options, token);
+            return PlacementPreviews.View(source, view, ratio, options, poses, token, curvature, result => prepared = result) with { PlacementRatio = ratio };
+        },
+            b => RenderDrawingEdit(Proposed(b), false, -1, null, prepared), Valid, Position, retainPreview: ghostPixels != null);
         viewDraft = view;
         draftRatio = ratio;
     }
@@ -601,7 +630,7 @@ public sealed partial class BlueprintMod
                 ImGui.SetCursorScreenPos(start + new float2(0, 240));
                 ImGui.Dummy(new float2(1, 1));
             }
-            PrintUiText.Wrapped("Click or press Enter to place the yellow preview. Primary views can be dragged and resized; Shift+scroll also resizes. Right-click cancels.");
+            PrintUiText.Wrapped("Click or press Enter to place the preview. Drag a primary view to move it. Drag a corner or use Shift+scroll to resize. Right-click cancels.");
             ImGui.BeginDisabled(ghostTask != null || ghostPixels == null || ghostLastBox == null || ghostPress != null);
             if (PrintUiStyle.YellowButton("Confirm placement (Enter)"))
                 RequestViewConfirmation();
@@ -718,7 +747,7 @@ public sealed partial class BlueprintMod
             var plans = Plans(moved);
             foreach (var plan in plans)
                 if (drawing.Views.Single(v => v.Id == plan.Id) != moved.Views.Single(v => v.Id == plan.Id))
-                    Outline(DrawingPlacements.Footprint(plan, Options.Captions), viewDraft != null ? 0xFF44DDFFu : valid ? 0xFF8EDD8Eu : 0xFF7777FFu);
+                    Outline(DrawingPlacements.Footprint(plan, Options.Captions), viewDraft != null ? PlacementPreviews.ViewColor(sheet!.Options.Theme) : valid ? 0xFF8EDD8Eu : 0xFF7777FFu);
             if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
             {
                 dragView = null;

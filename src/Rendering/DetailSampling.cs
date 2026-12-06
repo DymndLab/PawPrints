@@ -14,13 +14,23 @@ static class DetailSampling
     public static ViewPixels Render(Capture capture, IReadOnlyDictionary<string, Texture> maps, string title, int view, ProjectionFrame frame, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var projected = capture.Meshes.SelectMany(m => m.WorldVertices()).Select(v =>
+        var min = new Vector2(float.PositiveInfinity);
+        var max = new Vector2(float.NegativeInfinity);
+        foreach (var mesh in capture.Meshes)
         {
-            var p = v - frame.Center;
-            return new Vector2(frame.Width * .5f + Vector3.Dot(p, frame.Right) * frame.Scale, frame.Height * .5f - Vector3.Dot(p, frame.Up) * frame.Scale);
-        }).ToArray();
-        int left = Math.Clamp((int)MathF.Floor(projected.Min(p => p.X)) - 16, 0, frame.Width - 1), top = Math.Clamp((int)MathF.Floor(projected.Min(p => p.Y)) - 16, 0, frame.Height - 1);
-        int right = Math.Clamp((int)MathF.Ceiling(projected.Max(p => p.X)) + 16, left + 1, frame.Width), bottom = Math.Clamp((int)MathF.Ceiling(projected.Max(p => p.Y)) + 16, top + 1, frame.Height);
+            token.ThrowIfCancellationRequested();
+            foreach (var vertex in mesh.WorldVertices())
+            {
+                var p = vertex - frame.Center;
+                var projected = new Vector2(frame.Width * .5f + Vector3.Dot(p, frame.Right) * frame.Scale,
+                    frame.Height * .5f - Vector3.Dot(p, frame.Up) * frame.Scale);
+                min = Vector2.Min(min, projected);
+                max = Vector2.Max(max, projected);
+            }
+        }
+        if (float.IsPositiveInfinity(min.X)) throw new InvalidOperationException("No detail geometry.");
+        int left = Math.Clamp((int)MathF.Floor(min.X) - 16, 0, frame.Width - 1), top = Math.Clamp((int)MathF.Floor(min.Y) - 16, 0, frame.Height - 1);
+        int right = Math.Clamp((int)MathF.Ceiling(max.X) + 16, left + 1, frame.Width), bottom = Math.Clamp((int)MathF.Ceiling(max.Y) + 16, top + 1, frame.Height);
         int w = right - left, h = bottom - top, rate = Rate(w, h);
         if (rate == 1)
             return new BlueprintRenderer(capture, maps, title, view, token, frame).RenderView(_ => { });

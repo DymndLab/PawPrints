@@ -98,13 +98,13 @@ static class FixedViewLayouts
     }
 
 
-    public static ViewRegion[] Plan(Vector3[] points, Vector3 center, PrintOptions options, float fraction)
+    public static ViewRegion[] Plan(Capture capture, Vector3 center, PrintOptions options, float fraction)
     {
         var layout = options.Boxes!;
         var cells = Cells(layout, PageLayout.Drawing(options));
         // Fit only assigned cameras. Blanking remembers that box's previous
         // envelope until the user explicitly refits, preserving other views.
-        var extents = Extents(points, center);
+        var extents = Extents(capture);
         float scale = RawFit(layout, cells, extents, options.Captions) * fraction;
         scale = PrintScale.FitScale(scale, options);
         return cells.Select((cell, index) => (cell, index, camera: layout.Assignments[index])).Where(p => p.camera >= 0).Select(p =>
@@ -123,11 +123,12 @@ static class FixedViewLayouts
     }
 
 
-    static (float X, float Y)[] Extents(Vector3[] points, Vector3 center) =>
+    static (float X, float Y)[] Extents(Capture capture) =>
         Enumerable.Range(0, 5).Select(camera =>
         {
             var basis = SheetLayout.Basis(camera);
-            return (X: points.Max(v => Math.Abs(Vector3.Dot(v - center, basis.Right))) * 2, Y: points.Max(v => Math.Abs(Vector3.Dot(v - center, basis.Up))) * 2);
+            var size = CaptureMeasurements.For(capture).Project(capture, basis.Right, basis.Up).Half * 2;
+            return (X: size.X, Y: size.Y);
         }).ToArray();
 
 
@@ -151,9 +152,7 @@ static class FixedViewLayouts
         var layout = clearBlankFits ? options.Boxes!.ClearBlankFits() : options.Boxes!;
         if (!CanSplit(layout.Template))
             return layout;
-        var points = capture.Meshes.SelectMany(m => m.WorldVertices()).ToArray();
-        var center = (points.Aggregate(new Vector3(float.PositiveInfinity), Vector3.Min) + points.Aggregate(new Vector3(float.NegativeInfinity), Vector3.Max)) * .5f;
-        var extents = Extents(points, center);
+        var extents = Extents(capture);
         var area = PageLayout.Drawing(options);
         var original = Cells(layout.Template, area);
         float topY = 0, bottomY = 0;

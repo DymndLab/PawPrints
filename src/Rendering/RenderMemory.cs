@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 
 namespace Blueprint.Rendering;
 
@@ -6,7 +6,6 @@ static class RenderMemory
 {
     const long MiB = 1024 * 1024;
     const int PixelLimit = 16_777_216;
-    const long PeakLimit = 2_048 * MiB;
     internal const long GeometryLimit = 512 * MiB;
     static readonly SemaphoreSlim Slot = new(1, 1);
     [ThreadStatic] static long acceptedBytes;
@@ -39,22 +38,31 @@ static class RenderMemory
     internal static void RequireGeometry(long geometry, int rasterPixels = 0)
     {
         if (geometry > GeometryLimit)
-            throw new InvalidOperationException($"Drawing geometry requires an estimated {geometry:N0} bytes (limit: {GeometryLimit:N0}). Reduce the assembly scope.");
-        if (PeakOverBudget(checked(geometry + 96L * rasterPixels), acceptedBytes) is { } budget)
-            throw new InvalidOperationException($"Drawing exceeds the memory budget ({budget.Used:N0} bytes, limit: {budget.Limit:N0}). Reduce view size or assembly scope.");
+            throw DrawingMemory.Current.Hard("render", "geometry-render-bytes", geometry, GeometryLimit, $"Drawing geometry requires {MemoryAdmission.Size(geometry)} (limit: {MemoryAdmission.Size(GeometryLimit)}). Reduce the assembly scope.");
+        DrawingMemory.Current.Require("geometry", checked(geometry + 96L * rasterPixels), acceptedBytes);
     }
 
     public static int RasterPixels(int width, int height)
     {
         long pixels = (long)width * height;
         if (width <= 0 || height <= 0 || pixels > PixelLimit)
-            throw new InvalidOperationException($"Drawing raster requires {pixels:N0} pixels (limit: {PixelLimit:N0}). Reduce view size.");
+            throw DrawingMemory.Current.Hard("raster", "raster-pixels", pixels, PixelLimit, $"Drawing raster requires {pixels:N0} pixels (limit: {PixelLimit:N0}). Reduce view size.");
         return (int)pixels;
     }
 
     // 60 bytes of full-resolution raster arrays, optional 4-byte solar ink,
     // plus allowances for page composition, picking, preview and output buffers.
     public static long CandidatePixels(PageSize page) => checked(96L * RasterPixels(page.Width, page.Height));
+
+    public static void RequirePage(string stage, PageSize page) =>
+        DrawingMemory.Current.Require(stage, CandidatePixels(page), acceptedBytes);
+
+    public static void RequireTilePixels(long pixels, long remaining)
+    {
+        if (pixels > remaining)
+            throw DrawingMemory.Current.Hard("view layers", "retained-tile-pixels", pixels, remaining,
+                $"View layers need {pixels:N0} pixels with {remaining:N0} available. Reduce view sizes.");
+    }
 
     public static long Retained(params Sheet?[] sheets)
     {
@@ -78,6 +86,12 @@ static class RenderMemory
             if (sheet.PoseSource is { } source && visited.Add(source))
             {
                 bytes = checked(bytes + source.DetachedGeometryBytes);
+                if (PartPoses.CachedExterior(source) is { } exterior)
+                {
+                    Count(NormalLinework.CachedFlags(exterior));
+                    if (!ReferenceEquals(exterior.Meshes, source.Assembly.Geometry.Meshes) && visited.Add(exterior.Meshes))
+                        bytes = checked(bytes + (long)IntPtr.Size * exterior.Meshes.Length);
+                }
                 foreach (var texture in source.Maps.Values) Count(texture.Pixels);
             }
             if (sheet.MainInk != null)
@@ -110,19 +124,4 @@ static class RenderMemory
         return bytes;
     }
 
-    public static (long Used, long Limit)? PeakOverBudget(long additional, long retained)
-    {
-        long peak = checked(additional + retained);
-        if (peak > PeakLimit) return (peak, PeakLimit);
-        var memory = GC.GetGCMemoryInfo();
-        // The GC's last observation is advisory. Keep a separate hard cap even
-        // when this information is unavailable or the system reports ample RAM.
-        if (memory.MemoryLoadBytes > 0 && memory.HighMemoryLoadThresholdBytes > 0)
-        {
-            long available = Math.Max(0, memory.HighMemoryLoadThresholdBytes - memory.MemoryLoadBytes - 128 * MiB);
-            if (additional > available)
-                return (additional, available);
-        }
-        return null;
-    }
 }

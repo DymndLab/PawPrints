@@ -39,6 +39,9 @@ static class LogoPicker
     public static Task<string?> Choose(IntPtr owner, string folder) =>
         ChooseFile(owner, folder, "Choose a company logo", "Logo images (*.png)\0*.png\0\0", "png", save: false);
 
+    public static Task<string?> ChooseReport(IntPtr owner) =>
+        ChooseFile(owner, "", "Export diagnostics report", "ZIP archives (*.zip)\0*.zip\0\0", "zip", save: true);
+
     public static Task<string?> ChooseProfile(IntPtr owner, bool save) =>
         ChooseFile(owner, "", save ? "Export PawPrints profile" : "Import PawPrints profile",
             "PawPrints profiles (*.pawprofile)\0*.pawprofile\0\0", "pawprofile", save);
@@ -59,7 +62,7 @@ static class LogoPicker
                 {
                     Size = Marshal.SizeOf<OpenFile>(), Owner = owner, Filter = filter, FilterIndex = 1,
                     File = fileBuffer, MaxFile = 32768, InitialDirectory = folder, Title = title, DefaultExtension = extension,
-                    Flags = 0x80000 | (save ? 0 : 0x1000) | 0x800 | 0x8 | 0x2000000
+                    Flags = 0x80000 | (save ? 0x2 : 0x1000) | 0x800 | 0x8 | 0x2000000
                 };
                 if (save ? GetSaveFileNameW(ref data) : GetOpenFileNameW(ref data))
                     completion.SetResult(Marshal.PtrToStringUni(fileBuffer));

@@ -70,7 +70,7 @@ public sealed partial class BlueprintMod
     static string status = "Place a primary view, then project additional views from it.";
     static string progress = "";
     static string? exportFolder;
-    static bool busy => renderTask != null || saveTask != null || logoTask != null || exportFolderTask != null;
+    static bool busy => pendingScan != null || renderTask != null || saveTask != null || logoTask != null || exportFolderTask != null;
     static PrintOptions Options => new(view, theme, grid, archivalWear > 0, emphasis switch { 1 => 5, 2 => 10, _ => 0 }, layout, visibleViews, captions, partsTable, flagTable, drawingSize, pageOrientation, pageAspect, brand, TitleData, arrangement, boxLayout, drawingPlacement, zones, customWidth, customHeight, archivalWear, outputTarget == 0 ? DrawingOutput.DesktopBackground : DrawingOutput.Image, FreeLayout: true, TitleBlockVisible: titleBlockVisible, WearSeed: sheet?.Options.WearSeed ?? 0, ProjectionAngle: CurrentProjectionAngle);
 
 
@@ -102,6 +102,7 @@ public sealed partial class BlueprintMod
 #endif
             InitializeExportFolder();
             InitializeTitleBlock();
+            InitializeDrawingReports();
             startupControlsShown = profileDefaults.HideStartupControls;
             harmony = new Harmony(Owner);
             harmony.PatchAll(typeof(BlueprintMod).Assembly);
@@ -116,6 +117,7 @@ public sealed partial class BlueprintMod
     [StarMapUnload]
     public void Unload()
     {
+        CloseDrawingReports();
         DiscardDrawingDraft();
         ReleaseSetupPaper();
         enabled = false;
@@ -161,6 +163,7 @@ public sealed partial class BlueprintMod
             // Release Vulkan resources while the device and ImGui backend still exist.
             DiscardDrawingDraft();
             ReleaseSetupPaper();
+            CloseDrawingReports();
             PrintDiagnostics.Record("game.shutdown");
             ReleasePrecisionCursor();
             enabled = false;
@@ -224,69 +227,91 @@ public sealed partial class BlueprintMod
     static void GenerateDrawing(VehicleEditor editor, bool startFresh, LayoutTemplate? starter, bool fitStarter, PrintOptions? setupOptions)
     {
         if (setupOptions == null) EnsureDrawingTitle(editor);
+        if (issuing == null)
+        {
+            var retry = GenerateRetry(startFresh, starter, fitStarter, setupOptions, captureForView, captureForDetail);
+            SubmitDrawing("generate", retry, () => GenerateDrawing(editor, startFresh, starter, fitStarter, setupOptions));
+            return;
+        }
         if (busy || (setupOptions == null && !ValidTitleDates()))
             return;
         try
         {
             captureFailureMessage = null;
             PrintDiagnostics.Record("generate.capture.begin");
-            status = "Capturing current craft";
-            composingLabels = false;
-            renderKeepsDocument = false;
-            renderAdoptsHistory = false;
-            var revision = ObserveCraft(editor);
-            bool refresh = !startFresh && sheet?.PoseSource != null && ReferenceEquals(sourceEditor, editor) &&
-                sourceCraft == editor.EditingSpace.Id && acceptedCraft != revision;
             var options = setupOptions ?? Options;
-            var capture = CraftCapture.TakeForDrawing(editor, options.Page, profileDefaults.RemoveMeshLimit, sheet, basePrint);
-            if (revision != ObserveCraft(editor))
-                throw new InvalidOperationException("The vehicle changed during capture. Generate PawPrint to try again.");
-            PrintDiagnostics.Record("generate.capture.complete");
-            var parts = CraftCapture.LabelParts(capture);
-            var previous = !startFresh && ReferenceEquals(sourceEditor, editor) && sourceCraft == capture.Name && sheet != null && document != null
-                ? sheet with
-                {
-                    Scene = document.Scene,
-                    Labels = document.Labels.ToArray(),
-                    Details = document.Details.ToArray()
-                } : null;
-            if (previous != null)
-                previous = PendingStyle(previous);
-            if (setupOptions == null && (previous == null || startFresh))
-                options = options with { WearSeed = WearPlacement.NewSeed() };
-            renderAppliesSettings = true;
-            renderKeepsDocument = !startFresh && previous != null;
-            sourceEditor = editor;
-            sourceCraft = capture.Name;
-            observedCraft = capturedCraft = revision;
-            if (refresh) PrintDiagnostics.Record("craft.refresh.begin");
-            progress = "Reading materials";
-            StartRender(token =>
-            {
-                PrintDiagnostics.Record("generate.render.begin");
-                long started = Stopwatch.GetTimestamp();
-                long allocated = GC.GetAllocatedBytesForCurrentThread();
-                var maps = new Dictionary<string, Texture>();
-                foreach (var pair in capture.Textures)
-                {
-                    token.ThrowIfCancellationRequested();
-                    maps.Add(pair.Key, pair.Value.Decode(token));
-                }
-                long decoded = Stopwatch.GetTimestamp();
-                var poseSource = new PoseSource(capture.Assembly!, capture.Poses, capture.Geometry.Meshes.Length, parts, maps, capture.Performance) { DetachedGeometryBytes = capture.DetachedGeometryBytes };
-                var result = starter != null
-                    ? StarterDrawings.Render(poseSource, capture.Geometry, capture.Name, options, capture.Warnings, starter, fitStarter, token)
-                    : PrintGeneration.Render(poseSource, capture.Geometry, capture.Name, options, capture.Warnings, previous, startFresh, token, refresh);
-                PrintDiagnostics.Record($"generate.render.complete materials={maps.Count} material_ms={(long)Stopwatch.GetElapsedTime(started, decoded).TotalMilliseconds} drawing_ms={(long)Stopwatch.GetElapsedTime(decoded).TotalMilliseconds} worker_allocated_bytes={GC.GetAllocatedBytesForCurrentThread() - allocated}");
-                return result;
-            });
+            var revision = ObserveCraft(editor);
+            bool includeInternal = !startFresh && sheet?.Details.Any(d => d.IncludeInternal) == true;
+            QueueScan(editor, options.Page, includeInternal, capture =>
+                RenderCapturedCraft(editor, capture, revision, options, startFresh, starter, fitStarter, setupOptions == null));
         }
-        catch (Exception e) { capturedCraft = null; renderAppliesSettings = false; PrintDiagnostics.Error("generate.capture", e); ReportCaptureFailure(e.Message); Console.WriteLine("[PawPrints] " + e); }
+        catch (MemoryRefusal) { throw; }
+        catch (Exception e) { EndAction(issuing, "handled failure", e); ReportCaptureFailure(e.Message); }
+    }
+
+    static void RenderCapturedCraft(VehicleEditor editor, CapturedCraft capture, CraftRevision? revision, PrintOptions options,
+        bool startFresh, LayoutTemplate? starter, bool fitStarter, bool useDefaults)
+    {
+        composingLabels = false;
+        renderKeepsDocument = false;
+        renderAdoptsHistory = false;
+        bool refresh = !startFresh && sheet?.PoseSource != null && ReferenceEquals(sourceEditor, editor) &&
+            sourceCraft == editor.EditingSpace.Id && acceptedCraft != revision;
+        PrintDiagnostics.Record("generate.capture.complete");
+        var parts = CraftCapture.LabelParts(capture);
+        var previous = !startFresh && ReferenceEquals(sourceEditor, editor) && sourceCraft == capture.Name && sheet != null && document != null
+            ? sheet with
+            {
+                Scene = document.Scene,
+                Labels = document.Labels.ToArray(),
+                Details = document.Details.ToArray()
+            } : null;
+        if (previous != null)
+            previous = PendingStyle(previous);
+        if (useDefaults && (previous == null || startFresh))
+            options = options with { WearSeed = WearPlacement.NewSeed() };
+        renderAppliesSettings = true;
+        renderKeepsDocument = !startFresh && previous != null;
+        sourceEditor = editor;
+        sourceCraft = capture.Name;
+        observedCraft = capturedCraft = revision;
+        if (refresh) PrintDiagnostics.Record("craft.refresh.begin");
+        progress = "Reading materials";
+        StartRender(token =>
+        {
+            PrintDiagnostics.Record("generate.render.begin");
+            long started = Stopwatch.GetTimestamp();
+            DrawingMemory.Current.StageChanged?.Invoke("material decode");
+            var maps = new Dictionary<string, Texture>();
+            foreach (var pair in capture.Textures)
+            {
+                token.ThrowIfCancellationRequested();
+                maps.Add(pair.Key, pair.Value.Decode(token));
+            }
+            long decoded = Stopwatch.GetTimestamp();
+            var poseSource = new PoseSource(capture.Assembly!, capture.Poses, capture.Geometry.Meshes.Length, parts, maps, capture.Performance) { DetachedGeometryBytes = capture.DetachedGeometryBytes };
+            var result = starter != null
+                ? StarterDrawings.Render(poseSource, capture.Geometry, capture.Name, options, capture.Warnings, starter, fitStarter, token)
+                : PrintGeneration.Render(poseSource, capture.Geometry, capture.Name, options, capture.Warnings, previous, startFresh, token, refresh);
+            PrintDiagnostics.Record($"generate.render.complete materials={maps.Count} material_ms={(long)Stopwatch.GetElapsedTime(started, decoded).TotalMilliseconds} drawing_ms={(long)Stopwatch.GetElapsedTime(decoded).TotalMilliseconds}");
+            return result;
+        });
     }
 
 
+    // Keep only detached settings in a pending confirmation. Reacquire the native
+    // editor after validating the source and revision on the UI thread.
+    static Action GenerateRetry(bool fresh, LayoutTemplate? starter, bool fit, PrintOptions? options, bool viewPending, bool detailPending) => () =>
+    {
+        captureForView = viewPending;
+        captureForDetail = detailPending;
+        GenerateDrawing(KSA.Program.Editor!, fresh, starter, fit, options);
+        if (options != null) creatingBlank = busy;
+    };
+
     internal static void Poll()
     {
+        PollScan();
         PollProfileTransfer();
         PollExportFolder();
         PollLogo();
@@ -295,6 +320,8 @@ public sealed partial class BlueprintMod
             CancelTextPreview();
         if (renderTask?.IsCompleted == true)
         {
+            var operation = sheetAction;
+            sheetAction = null;
             var completed = renderTask;
             var job = renderJobs.Current;
             renderTask = null;
@@ -304,6 +331,7 @@ public sealed partial class BlueprintMod
                 if (job == null || !ReferenceEquals(job.Task, completed) || !renderJobs.Matches(job, CurrentRenderRevision))
                 {
                     _ = completed.Exception;
+                    EndAction(operation, "stale");
                     PrintDiagnostics.Record("preview.discarded.stale");
                     drawingNotices.Add(new("preview.stale", "Discarded an outdated render result."));
                     return;
@@ -311,6 +339,7 @@ public sealed partial class BlueprintMod
                 var result = completed.GetAwaiter().GetResult();
                 if (!renderJobs.CanAccept(job, CurrentRenderRevision))
                 {
+                    EndAction(operation, "cancelled");
                     KeepAcceptedPrintEditable();
                     AddActivity("render.cancelled", "Preview cancelled. Your drawing is still available.", notify: true);
                     return;
@@ -440,16 +469,25 @@ public sealed partial class BlueprintMod
                 double publishMs = Stopwatch.GetElapsedTime(publishStarted).TotalMilliseconds;
                 if (publishMs >= 16)
                     PrintDiagnostics.Record($"preview.publish page_pixels={(long)result.PixelWidth * result.PixelHeight} prepare_ms={(long)prepareMs} upload_ms={(long)uploadMs} retire_ms={(long)retireMs} total_ms={(long)publishMs}");
+                EndAction(operation, "completed");
                 PrintDiagnostics.Record("preview.ready");
                 Console.WriteLine("[PawPrints] Preview ready: " + sheet.Title);
             }
+            catch (DrawingVehicleMismatch mismatch) when (pendingProjectOpen is { } name)
+            {
+                EndAction(operation, "handled failure", mismatch);
+                OfferDrawingVehicle(name);
+            }
+            catch (MemoryRefusal refusal) { AskMemory(operation, refusal); }
             catch (OperationCanceledException)
             {
+                EndAction(operation, "cancelled");
                 KeepAcceptedPrintEditable();
                 AddActivity("render.cancelled", "Preview cancelled. Your drawing is still available.", notify: true);
             }
             catch (Exception e)
             {
+                EndAction(operation, "handled failure", e);
                 if (detailCommitQueued)
                 {
                     SelectDetail(selectedDetail);
@@ -480,18 +518,12 @@ public sealed partial class BlueprintMod
     }
 
 
-    static void DrawRenderProgress()
+    static void DrawRenderProgress(RenderProgress.Snapshot state, double elapsed)
     {
-        if (renderTask == null || activeProgress == null) return;
-        double elapsed = Stopwatch.GetElapsedTime(renderStarted).TotalSeconds;
-        if (elapsed < .3) return;
-
-        var size = ImGui.GetWindowSize();
-        float width = Math.Min(300, size.X - 32);
-        if (width < 80 || size.Y < 60) return;
-        var origin = ImGui.GetWindowPos() + new float2((size.X - width) / 2, size.Y - 52);
+        float width = ImGui.GetContentRegionAvail().X;
+        var origin = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(new float2(width, 34));
         var draw = ImGui.GetWindowDrawList();
-        var state = activeProgress.Latest;
         draw.AddRectFilled(origin, origin + new float2(width, 34), 0xF0292521);
         draw.AddText(origin + new float2(8, 3), 0xFFF3F0E8, state.Label);
         float track = width - 16;
@@ -584,6 +616,8 @@ public sealed partial class BlueprintMod
             {
                 if (shown)
                 {
+                    if (DrawDrawingDialogs()) return;
+                    if (DrawDrawingVehicleRecovery(editor, viewport)) return;
                     if (sheet == null && setupStage == SetupStage.Editing)
                         setupStage = SetupStage.Choose;
                     if (setupStage != SetupStage.Editing)
@@ -595,7 +629,7 @@ public sealed partial class BlueprintMod
                     if (!ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) &&
                         (choosingProjectionSource || ghostPress != null || groupDrag != null || dragView != null || dragText != null || dragSpec != null || dragKitten != null || dragHeight != null || dragLabel != null || dragDetail != null || dragTable >= 0))
                         CancelPlacement();
-                    TryAutoRefresh(editor);
+                    DuringAutomaticDrawing(() => TryAutoRefresh(editor));
                     DrawWorkspaceHeader(editor);
                     ImGui.Separator();
                     annotationKeysActive = !ShowingTemplates && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !ImGui.GetIO().WantTextInput;
@@ -627,7 +661,6 @@ public sealed partial class BlueprintMod
                                 DrawTemplateGallery(editor);
                             else
                                 DrawPreview();
-                            DrawRenderProgress();
                         }
                         finally { ImGui.EndChild(); }
                     }
@@ -645,9 +678,9 @@ public sealed partial class BlueprintMod
                     DrawOpenDrawing(editor);
                     DrawExportFolderDialog();
                     DrawFinalExport();
-                    DrawActivityToast();
+                    DrawWorkspaceStatus();
                     DrawStartupControls();
-                    PollLivePreview();
+                    DuringAutomaticDrawing(PollLivePreview);
                 }
                 else
                 {

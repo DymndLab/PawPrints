@@ -55,23 +55,52 @@ public sealed partial class BlueprintMod
         try
         {
             var profile = DrawingProfile();
-            var project = new DrawingProjectStore(profile).Read(name);
+            if (issuing == null)
+            {
+                var project = new DrawingProjectStore(profile).Read(name, out string digest);
+                SubmitDrawing("open drawing", ProjectRetry(name, digest), () => RenderProject(editor, profile, project, name));
+                return;
+            }
+        }
+        catch (Exception e) { ReportFailure("Could not open drawing: " + e.Message); }
+    }
+
+    static Action ProjectRetry(string name, string digest) => () =>
+    {
+        var profile = DrawingProfile();
+        var project = new DrawingProjectStore(profile).Read(name, out string current);
+        if (current != digest)
+        {
+            EndAction(issuing, "stale");
+            ReportFailure("This drawing file changed. Open it again to review the current version.");
+            return;
+        }
+        RenderProject(KSA.Program.Editor!, profile, project, name);
+    };
+
+    static void RenderProject(VehicleEditor editor, ProfileStorage profile, DrawingProject project, string name, CapturedCraft? capture = null)
+    {
+        try
+        {
             var revision = ObserveCraft(editor);
             PoseSource? source = null;
-            CapturedCraft? capture = null;
+            bool includeInternal = project.Content.Details.Any(d => d.IncludeInternal);
             if (project.Source is { } binding)
             {
-                if (acceptedCraft == revision && ReferenceEquals(sourceEditor, editor))
+                if (capture == null && acceptedCraft == revision && ReferenceEquals(sourceEditor, editor))
                     source = sheet?.PoseSource;
-                if (source?.Assembly.Topology?.Binding != binding && project.Vehicle == null)
+                if ((capture?.Assembly?.Topology?.Binding ?? source?.Assembly.Topology?.Binding) != binding && project.Vehicle == null)
                     throw new InvalidOperationException("This early preview file needs its original capture. Re-save it with vehicle matching data from that capture.");
-                if (source == null)
+                if (capture == null && (source == null || includeInternal))
                 {
                     if (revision is not { PartCount: > 0 })
-                        throw new InvalidOperationException("Load the vehicle for this editable drawing first.");
-                    capture = CraftCapture.TakeForDrawing(editor, project.Content.Options.Page, profileDefaults.RemoveMeshLimit, sheet, basePrint);
-                    if (ObserveCraft(editor) != revision)
-                        throw new InvalidOperationException("The vehicle changed during capture. Open the drawing again.");
+                    {
+                        EndAction(issuing, "handled failure");
+                        OfferDrawingVehicle(name);
+                        return;
+                    }
+                    QueueScan(editor, project.Content.Options.Page, includeInternal, value => RenderProject(editor, profile, project, name, value));
+                    return;
                 }
             }
             string? logoPath = project.Logo is { } logo ? System.IO.Path.Combine(profile.Logos, logo.FileName) : null;
@@ -106,10 +135,92 @@ public sealed partial class BlueprintMod
             pendingProjectOpen = name;
             pendingProjectLogo = project.Logo?.FileName;
         }
-        catch (Exception e) { capturedCraft = null; ReportFailure("Could not open drawing: " + e.Message); }
+        catch (MemoryRefusal refusal) { capturedCraft = null; AskMemory(issuing, refusal); }
+        catch (Exception e) { EndAction(issuing, "handled failure", e); capturedCraft = null; ReportFailure("Could not open drawing: " + e.Message); }
     }
 
     static string? pendingProjectLogo;
+
+    static string? drawingNeedingVehicle, selectedVehicleSave, vehicleLoadError;
+    static PartTree? loadingDrawingTree;
+
+    static void OfferDrawingVehicle(string name)
+    {
+        drawingNeedingVehicle = name;
+        loadingDrawingTree = null;
+        selectedVehicleSave = vehicleLoadError = null;
+        try { VehicleSaves.Refresh(); }
+        catch (Exception e) { vehicleLoadError = "Could not list saved vehicles: " + e.Message; }
+    }
+
+    static bool DrawDrawingVehicleRecovery(VehicleEditor editor, IGameViewport viewport)
+    {
+        if (drawingNeedingVehicle is not { } name) return false;
+        annotationKeysActive = false;
+        if (loadingDrawingTree != null)
+        {
+            if (!ReferenceEquals(editor.EditingSpace.Parts, loadingDrawingTree))
+            {
+                loadingDrawingTree = null;
+                vehicleLoadError = "The active vehicle changed. Choose the vehicle for this drawing.";
+            }
+            else
+            {
+                if (ObserveCraft(editor) is not { Pending: false } || busy) return true;
+                loadingDrawingTree = null;
+                drawingNeedingVehicle = null;
+                OpenDrawingProject(editor, name);
+                return true;
+            }
+        }
+        const string title = "Load vehicle for drawing";
+        if (!ImGui.IsPopupOpen(title)) ImGui.OpenPopup(title);
+        CenterDrawingDialog();
+        ImGui.SetNextWindowSize(new float2(Math.Min(550, ImGui.GetWindowSize().X - 32), 0), ImGuiCond.Always);
+        if (!ImGui.BeginPopupModal(title, ImGuiWindowFlags.AlwaysAutoResize)) return true;
+        try
+        {
+            PrintUiText.Wrapped("This drawing needs its original vehicle. Choose a saved vehicle to make it active in the editor and reopen the drawing.");
+            var saves = VehicleSaves.AsSpan();
+            if (saves.IsEmpty) PrintUiText.Wrapped("No saved vehicles were found in this profile.");
+            VehicleSave? selected = null;
+            ImGui.BeginChild("Vehicle saves", new float2(0, 180));
+            try
+            {
+                foreach (var save in saves)
+                {
+                    ImGui.PushID(save.Id);
+                    if (ImGui.Selectable(save.Id, selectedVehicleSave == save.Id)) selectedVehicleSave = save.Id;
+                    ImGui.PopID();
+                    if (selectedVehicleSave == save.Id) selected = save;
+                }
+            }
+            finally { ImGui.EndChild(); }
+            if (vehicleLoadError != null) PrintUiText.Wrapped(vehicleLoadError);
+            ImGui.BeginDisabled(selected == null);
+            if (PrintUiStyle.PrimaryButton("Load vehicle and open drawing") && selected != null)
+            {
+                try
+                {
+                    var tree = selected.Load(viewport) ?? throw new InvalidOperationException("KSA could not load this vehicle.");
+                    editor.LoadVehicle(tree);
+                    editor.SetFocusedTree(tree);
+                    loadingDrawingTree = tree;
+                    ImGui.CloseCurrentPopup();
+                }
+                catch (Exception e) { vehicleLoadError = e.Message; }
+            }
+            ImGui.EndDisabled();
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel"))
+            {
+                drawingNeedingVehicle = null;
+                ImGui.CloseCurrentPopup();
+            }
+        }
+        finally { ImGui.EndPopup(); }
+        return true;
+    }
 
     static void DrawOpenDrawing(VehicleEditor editor)
     {

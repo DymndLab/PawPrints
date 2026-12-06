@@ -27,6 +27,9 @@ APPROVED_ARTWORK = {
     "assets/wear/soft.rgba.z": "2e68cdff7a0c559e901b8a38e4326da185b194c8d4d096fb23cdbaae7ac2682c",
     "assets/wear/split.rgba.z": "acbd6a6266cc5fd24e4470777f52af5316016162fba3088737d6e53110b736d3",
     "assets/wear/wide.rgba.z": "0e8604ae4445fc2d58f0d4cb7624f8cc2ee664a243afa980c4a8ccc7c3e340af",
+    "images/listing/gemini-7.webp": "532fc6a8a5ee0e6171f59e8f186e9fa040732c0bff6f60f6ec053da4d2fc5a92",
+    "images/listing/cargo-bay.webp": "b5e6502e4bbda751adf9665ededa4d57347edb637ce63f0baff267e391259ac0",
+    "images/listing/lander.webp": "4cb644922e993ee3d41f832d5e785816493c8360411c48044465f678829ef3b2",
     "images/listing/icon.jpg":
         "6d7b1fda2270c5ba065855e224063ce6f25071df5dcab4de5c1301c4fda6db1a",
 }

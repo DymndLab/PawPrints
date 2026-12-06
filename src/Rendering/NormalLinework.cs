@@ -8,18 +8,46 @@ static class NormalLinework
     // with a measured benefit had 1.30M. The fixed fit reproduces the approved
     // isometric study without looking at output resolution or print scale.
     internal const long LargeScopeTriangles = 1_000_000;
-    const float SmallSpan = 22, DetailedSmallSpan = 8, ReferenceFill = .91f;
+    const float SmallSpan = 22, ReferenceFill = .91f;
 
-    public static Capture Prepare(Capture capture, CancellationToken token, Capture? unspread = null, bool detailed = false)
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Capture, bool[]> classifications = new();
+
+    internal static bool[]? CachedFlags(Capture capture) => classifications.TryGetValue(capture, out var flags) ? flags : null;
+
+    public static Capture Prepare(Capture capture, CancellationToken token, Capture? unspread = null)
     {
         token.ThrowIfCancellationRequested();
         if (capture.NormalLineworkPrepared)
             return capture;
         long triangles = capture.Meshes.Sum(m => m.Indices.LongLength / 3);
         if (triangles < LargeScopeTriangles)
-            return capture with { NormalLineworkPrepared = true, Detailed = detailed };
+            return capture with { NormalLineworkPrepared = true };
 
         var scope = unspread ?? capture;
+        var flags = classifications.GetValue(scope, value => Classify(value, token));
+        var meshes = (Mesh[])capture.Meshes.Clone();
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var mesh = meshes[i];
+            if (flags[i] && mesh.ConnectedParts.Length == 0)
+            {
+                meshes[i] = mesh with
+                {
+                    FeatureInk = true,
+                    Surface = "structure",
+                    NormalTexture = null,
+                    DiffuseTexture = null,
+                    SolarDirection = null
+                };
+            }
+        }
+
+        return new(meshes) { NormalLineworkPrepared = true };
+    }
+
+    static bool[] Classify(Capture scope, CancellationToken token)
+    {
         var axes = SheetLayout.Basis(4);
         var spans = new Vector2[scope.Meshes.Length];
         Vector2 lo = new(float.PositiveInfinity), hi = new(float.NegativeInfinity);
@@ -42,29 +70,12 @@ static class NormalLinework
         var extent = hi - lo;
         float scale = ReferenceFill * Math.Min(2560 / extent.X, 1440 / extent.Y);
         if (!float.IsFinite(scale) || scale <= 0)
-            return capture with { NormalLineworkPrepared = true, Detailed = detailed };
+            return new bool[scope.Meshes.Length];
 
-        var meshes = (Mesh[])capture.Meshes.Clone();
-        int featured = 0;
-        for (int i = 0; i < meshes.Length; i++)
-        {
-            token.ThrowIfCancellationRequested();
-            var mesh = meshes[i];
-            // Procedural hoses keep full linework. No mesh is dropped or remeshed.
-            if (mesh.ConnectedParts.Length == 0 && Math.Max(spans[i].X, spans[i].Y) * scale <= (detailed ? DetailedSmallSpan : SmallSpan))
-            {
-                meshes[i] = mesh with
-                {
-                    FeatureInk = true,
-                    Surface = "structure",
-                    NormalTexture = null,
-                    DiffuseTexture = null,
-                    SolarDirection = null
-                };
-                featured++;
-            }
-        }
-        PrintDiagnostics.Record($"{(detailed ? "detailed" : "normal")}.linework triangles={triangles} meshes={meshes.Length} feature_meshes={featured}");
-        return new(meshes) { NormalLineworkPrepared = true, Detailed = detailed };
+        var flags = new bool[spans.Length];
+        for (int i = 0; i < spans.Length; i++)
+            flags[i] = Math.Max(spans[i].X, spans[i].Y) * scale <= SmallSpan;
+        PrintDiagnostics.Record($"normal.linework.classified meshes={flags.Length}");
+        return flags;
     }
 }

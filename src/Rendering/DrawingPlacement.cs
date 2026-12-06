@@ -133,10 +133,8 @@ static class DrawingPlacements
     {
         if (drawing.Views.Length > Limit || drawing.Views.Select(v => v.Id).Distinct().Count() != drawing.Views.Length)
             throw new InvalidOperationException("Invalid view collection.");
-        var points = capture.Meshes.SelectMany(m => m.WorldVertices()).ToArray();
-        var lo = points.Aggregate(new Vector3(float.PositiveInfinity), Vector3.Min);
-        var hi = points.Aggregate(new Vector3(float.NegativeInfinity), Vector3.Max);
-        var center = (lo + hi) / 2;
+        var bounds = drawing.Views.Length == 0 ? null : CaptureMeasurements.For(capture);
+        var center = bounds?.Center ?? Vector3.Zero;
         int? scaleRoot = scaleGroup is { } id ? ProjectionGroups.Root(drawing, id) : null;
         var measured = drawing.Views.Select(v =>
         {
@@ -155,10 +153,9 @@ static class DrawingPlacements
                 || Math.Abs(b.Right.LengthSquared() - 1) > .001f || Math.Abs(b.Up.LengthSquared() - 1) > .001f || Math.Abs(b.Toward.LengthSquared() - 1) > .001f
                 || Vector3.Distance(Vector3.Cross(b.Right, b.Up), b.Toward) > .001f)
                 throw new InvalidOperationException("Invalid drawing orientation.");
-            float dx = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Right))) * 2, dy = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Up))) * 2;
-            return (View: v, Axes: b, Width: dx, Height: dy, Ratio: cursor.Ratio ?? drawing.Ratio,
-                InScaleGroup: cursor.Id == scaleRoot);
+            return (View: v, Axes: b, Ratio: cursor.Ratio ?? drawing.Ratio, InScaleGroup: cursor.Id == scaleRoot);
         }).ToArray();
+        var extents = measured.Select(m => bounds!.Project(capture, m.Axes.Right, m.Axes.Up).Half).ToArray();
         var page = options.Page;
         int density = PrintScale.Density(options);
         return ratio =>
@@ -166,11 +163,11 @@ static class DrawingPlacements
             if (!float.IsFinite(ratio) || ratio < .01f || ratio > 1000000)
                 throw new InvalidOperationException("Choose a positive drawing scale between 1:0.01 and 1:1000000.");
             float legacyFactor = scaleRoot == null ? drawing.Ratio / ratio : 1;
-            return measured.Select(m =>
+            return measured.Select((m, i) =>
             {
                 var v = m.View;
                 var b = m.Axes;
-                float dx = m.Width, dy = m.Height;
+                float dx = extents[i].X * 2, dy = extents[i].Y * 2;
                 float scale = density / (m.InScaleGroup ? ratio : m.Ratio) * legacyFactor;
                 if (!float.IsFinite(dx * scale + dy * scale) || dx * scale + 32 > 8192 || dy * scale + 32 > 8192)
                     throw new InvalidOperationException(options.FreeLayout ? "View exceeds the render tile resource budget. Reduce its size." : "This preview is too big for the canvas.");
@@ -192,6 +189,25 @@ static class DrawingPlacements
         return new(view.Id, Name(view).ToUpperInvariant(), box, frame, view.Camera);
     }
 
+
+    public static ViewRegion[]? AppendFrame(RenderScene previous, PrintOptions options, Capture capture, PreparedView? draft)
+    {
+        if (draft == null || previous.Drawing is not { } before || options.Drawing is not { } next ||
+            before.Views.Length + 1 != next.Views.Length || next.Views.Length > Limit ||
+            before.Ratio != next.Ratio || previous.Options.Page != options.Page ||
+            PrintScale.Density(previous.Options) != PrintScale.Density(options) ||
+            !next.Views.AsSpan(0, before.Views.Length).SequenceEqual(before.Views))
+            return null;
+        var added = next.Views[^1];
+        if (before.Views.Any(v => v.Id == added.Id) || added.Parent is { } parent && !before.Views.Any(v => v.Id == parent))
+            return null;
+        var ratio = added.Parent is { } linked ? ProjectionGroups.Ratio(before, linked) : added.Ratio ?? next.Ratio;
+        var region = Plan(capture, options, new(ratio, [added with { Parent = null, Ratio = ratio }]))[0];
+        var old = previous.Views.Where(v => v.Id < 1000).ToArray();
+        if (!draft.Matches(region) || !old.Select(v => v.Id).SequenceEqual(before.Views.Select(v => v.Id)))
+            return null;
+        return [.. old, region];
+    }
 
     // Position-only edits keep the already measured projection frames.
     public static ViewRegion[]? RelocateFrames(RenderScene previous, PrintOptions options)
@@ -418,12 +434,12 @@ static class DrawingPlacements
         };
     }
 
-    public static float SuggestRatio(Capture capture, int camera, PrintOptions options)
+    public static float SuggestRatio(Capture capture, int camera, PrintOptions options, CancellationToken token = default)
     {
-        var pts = capture.Meshes.SelectMany(m => m.WorldVertices()).ToArray();
         var b = SheetLayout.Basis(camera);
         var area = PageLayout.UpperArea(options);
-        float w = pts.Max(p => Vector3.Dot(p, b.Right)) - pts.Min(p => Vector3.Dot(p, b.Right)), h = pts.Max(p => Vector3.Dot(p, b.Up)) - pts.Min(p => Vector3.Dot(p, b.Up));
+        var span = CaptureMeasurements.For(capture, token).Project(capture, b.Right, b.Up, token).Span;
+        float w = span.X, h = span.Y;
         return PrintScale.Density(options) / PrintScale.FitScale(Math.Min((area.Width - 64) * .65f / Math.Max(.001f, w), (area.Height - ViewCaption.Band - 32) * .65f / Math.Max(.001f, h)), options);
     }
 }

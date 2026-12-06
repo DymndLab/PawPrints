@@ -44,7 +44,7 @@ For problems, [open an issue](https://github.com/DymndLab/PawPrints/issues) with
 
 ## What’s new in 0.6.0
 
-Start with a blank drawing, a template, or **Arrange views** to drag views into a snapping grid before editing. **Import Preferences** and **Export Preferences** transfer defaults and optional libraries between instances. Linked projections share a scale, and independent views can overlap. **Save Drawing** and **Open Drawing** keep editable projects in the active profile. **Save PNG** exports the finished image. At 4K, Preferences offers an optional Detailed export and a final preview with its exact encoded size. Archival wear adds lettering rubs, paper tears and occasional coffee rings. Choose **Place > Place wear** to add an individual mark. [Release notes](distribution/RELEASE-NOTES.md)
+Start with a blank drawing, a template, or **Arrange views** to drag views into a snapping grid before editing. **Import Preferences** and **Export Preferences** transfer defaults and optional libraries between instances. Linked projections share a scale, and independent views can overlap. **Save Drawing** and **Open Drawing** keep editable projects in the active profile. **Save PNG** exports the finished image. Preferences offers a final PNG preview with its exact encoded size. Archival wear adds lettering rubs, paper tears and occasional coffee rings. Choose **Place > Place wear** to add an individual mark. [Release notes](distribution/RELEASE-NOTES.md)
 
 ## Contributing
 

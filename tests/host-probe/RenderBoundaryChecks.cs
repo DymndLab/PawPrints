@@ -40,8 +40,8 @@ static class RenderBoundaryChecks
             var previewType = mod.GetType("Blueprint.Rendering.PlacementPreview", true)!;
             var boxType = mod.GetType("Blueprint.Rendering.Box", true)!;
             var box = Activator.CreateInstance(boxType, [0f, 0f, 40f, 40f])!;
-            var oldPreview = Activator.CreateInstance(previewType, [40, 40, new byte[6400], box, null])!;
-            var nextPreview = Activator.CreateInstance(previewType, [40, 40, new byte[6400], box, null])!;
+            var oldPreview = Activator.CreateInstance(previewType, [40, 40, new byte[6400], box, null, null, null, null])!;
+            var nextPreview = Activator.CreateInstance(previewType, [40, 40, new byte[6400], box, null, null, null, null])!;
             Set("ghostPixels", oldPreview);
             Set("ghostLastBox", box);
             var prepareType = typeof(Func<,>).MakeGenericType(typeof(CancellationToken), previewType);
@@ -76,7 +76,7 @@ static class RenderBoundaryChecks
             var callbackType = typeof(Func<,>).MakeGenericType(typeof(CancellationToken), sheetType);
             var callback = Expression.Lambda(callbackType, Expression.Constant(null, sheetType),
                 Expression.Parameter(typeof(CancellationToken), "token")).Compile();
-            modType.GetMethod("StartRender", flags)!.Invoke(null, [callback]);
+            modType.GetMethod("StartRender", flags)!.Invoke(null, [callback, 0L]);
             var task = (Task)Get("renderTask")!;
             task.GetAwaiter().GetResult();
             var policy = Get("renderPolicy")!;

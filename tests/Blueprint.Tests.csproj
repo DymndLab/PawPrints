@@ -20,6 +20,7 @@
     <Compile Include="../src/CaptureStats.cs" />
     <Compile Include="../src/PrintDiagnostics.cs" />
     <Compile Include="CaptureStatsChecks.cs" />
+    <Compile Include="DrawingMemoryChecks.cs" />
     <Compile Include="FoundationChecks.cs" />
     <Compile Include="StartupChecks.cs" />
     <Compile Include="WearReview.cs" />

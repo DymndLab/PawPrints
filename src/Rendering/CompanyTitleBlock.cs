@@ -58,6 +58,9 @@ static class CompanyTitleBlock
     // left edge from that centred label, including when a long revision shrinks it.
     static int TitleLeft(PrintOptions options) => (int)(Layout(options).Bounds.X + (64 - 3 * NativeText.MonoWidth(RevisionFont(options.TitleBlock))) / 2);
 
+    public static Box ScaleLabelBounds(PrintOptions options) =>
+        new(TitleLeft(options), PageLayout.Bottom(options) - 4 * SignoffRowHeight + 50, 5 * NativeText.MonoWidth(24), 27);
+
 
     public static string LocalDate() => DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -291,11 +294,10 @@ static class CompanyTitleBlock
         if (!sheet.Options.TitleBlockVisible || sheet.Options.TitleBlock == null)
             return sheet.Rgb;
         var colors = SheetLayout.Colors(sheet.Options.Theme);
-        var background = new Canvas(sheet.PixelWidth, sheet.PixelHeight, colors.Paper, colors.Ink, sheet.Options);
         var output = (byte[])sheet.Rgb.Clone();
         var b = DateArea(sheet.Options);
-        for (int y = (int)b.Y; y < (int)b.Bottom; y++)
-            Array.Copy(background.Pixels, (y * sheet.PixelWidth + (int)b.X) * 3, output, (y * sheet.PixelWidth + (int)b.X) * 3, (int)b.Width * 3);
+        Canvas.PaintPaper(output, sheet.PixelWidth, sheet.PixelHeight, colors.Paper, colors.Ink, sheet.Options,
+            (int)b.X, (int)b.Y, (int)b.Right, (int)b.Bottom);
         var c = new Canvas(output, sheet.PixelWidth, sheet.PixelHeight, colors.Ink);
         ExportDate(c, sheet.Options, date);
         NativeText.Apply(output, sheet.PixelWidth, sheet.PixelHeight, c.Runs);

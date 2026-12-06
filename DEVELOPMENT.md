@@ -49,7 +49,7 @@ With native prerequisites configured, run `python tools/check_ui_text.py`. This 
 Version-matched private fixtures belong in `tests/fixtures/`. Never publish extracted game data or another player's craft/logo. The captured-asset suite requires:
 
 - `captures/materials/lander-1.materials.json` and its referenced texture files;
-- `captures/lander-1-native-annotation-base.png` and `captures/annotation-studies/part-catalog.json`;
+- `captures/lander-1-v0.6.4-grid-off.png` and `captures/annotation-studies/part-catalog.json`. The comparison image is the released v0.6.4 renderer's grid-off output for this material capture. Keep the original annotation study image separately. To regenerate the comparison, use the renderer from tag `v0.6.4` with the same craft, maps and options as `FixtureChecks.Run`, and save the sheet's unmodified RGB buffer using `Png.Write`;
 - `lander-exploded-hierarchy.json` beside `captures/`.
 
 ```powershell
@@ -112,4 +112,4 @@ Append that object to `rules` for the actual template ID being supported. The sh
 
 Capture diagnostics in the profile log report observed exterior and interior vertices, triangles, mesh primitives and distinct part IDs, duration, the ten most vertex-heavy template IDs, and any geometry or material budget failure. Counts on failure include the primitive that crossed a limit, not geometry that was never visited; internal counts may be partial if detail was omitted. Template IDs can identify installed part packs: review the log before sharing it.
 
-Capture shares detached source vertices, normals, UVs and triangle indices across mesh instances. The 0.6 renderer checks geometry phases against 512 MiB and includes retained drawings in a combined 2 GiB managed admission estimate. Source, raster and material limits also apply. These estimates cover mod work. Process measurements include KSA, its assets and other allocations. Native capture still runs synchronously on the editor thread.
+Capture shares detached source vertices, normals, UVs and triangle indices across mesh instances. The 0.6 renderer checks geometry phases against 512 MiB and compares the additional estimate with available headroom. When pressure readings are unavailable, a combined estimate above 2 GiB requires a decision. Source, raster and material limits also apply. These estimates cover mod work. Process measurements include KSA, its assets and other allocations. Drawing scans advance on the editor thread across frames. Each frame validates the operation against the current craft and document.

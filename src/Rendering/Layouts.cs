@@ -416,34 +416,33 @@ static class SheetLayout
             options = FixedViewLayouts.Resolve(capture, options);
         if (options.Boxes == null && options.TitleBlock == null && options.Layout == 0 && options.DrawingSize == 0 && !options.PartsTable && !options.FlagTable && options.Page == new PageSize(2400, 3000))
             return [new(options.View, ViewName(options.View), new(130, 280, 2140, 2200), null)];
-        var points = capture.Meshes.SelectMany(m => m.WorldVertices()).ToArray();
-        var min = points.Aggregate(new Vector3(float.PositiveInfinity), Vector3.Min);
-        var max = points.Aggregate(new Vector3(float.NegativeInfinity), Vector3.Max);
-        var center = (min + max) * .5f;
+        var center = CaptureMeasurements.For(capture).Center;
         float scale = float.PositiveInfinity;
         bool tables = options.PartsTable || options.FlagTable;
         var drawing = PageLayout.Drawing(options);
         float width = drawing.Width;
         float fraction = options.DrawingSize == 0 ? .7f : Math.Clamp(options.DrawingSize, 50, 250) / 100f;
         if (options.Boxes != null)
-            return FixedViewLayouts.Plan(points, center, options, fraction);
+            return FixedViewLayouts.Plan(capture, center, options, fraction);
         if (options.Layout == 0)
         {
             var b = Basis(options.View);
             int w = (int)width, h = (int)drawing.Height;
-            float dx = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Right))) * 2, dy = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Up))) * 2;
+            var size = CaptureMeasurements.For(capture).Project(capture, b.Right, b.Up).Half * 2;
+            float dx = size.X, dy = size.Y;
             float fit = Math.Min((w - 64) / Math.Max(dx, .001f), (h - 100) / Math.Max(dy, .001f)) * fraction;
             return [new(options.View, ViewName(options.View), new(drawing.X, drawing.Y, w, h), new(w, h, fit, center, b.Right, b.Up, b.Toward))];
         }
         if (options.DrawingSize > 0 || options.TitleBlock != null)
-            return FitViews(points, center, options, drawing, fraction);
+            return FitViews(capture, center, options, drawing, fraction);
         int tileWidth = (int)((width - (tables ? 170 : 220)) / 2), tileHeight = (int)((drawing.Height - 280) / 2);
         // All orthographic slots use the same scale even when one is hidden. Top
         // shares front's horizontal Y axis; front and side share vertical Z.
         foreach (int id in new[] { 1, 2, 3 })
         {
             var b = Basis(id);
-            float dx = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Right))) * 2, dy = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Up))) * 2;
+            var size = CaptureMeasurements.For(capture).Project(capture, b.Right, b.Up).Half * 2;
+            float dx = size.X, dy = size.Y;
             float fitW = options.DrawingSize == 0 && !tables ? 620 : (tileWidth - 64) * fraction;
             float fitH = options.DrawingSize == 0 && !tables ? 660 : (tileHeight - 100) * fraction;
             scale = Math.Min(scale, Math.Min(fitW / Math.Max(dx, .001f), fitH / Math.Max(dy, .001f)));
@@ -460,7 +459,8 @@ static class SheetLayout
             float fit = scale;
             if (slot.Id == 4)
             {
-                float dx = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Right))) * 2, dy = points.Max(p => Math.Abs(Vector3.Dot(p - center, b.Up))) * 2;
+                var size = CaptureMeasurements.For(capture).Project(capture, b.Right, b.Up).Half * 2;
+            float dx = size.X, dy = size.Y;
                 fit = Math.Min(scale, Math.Min((options.DrawingSize == 0 && !tables ? 620 : (tileWidth - 64) * fraction) / Math.Max(dx, .001f), (options.DrawingSize == 0 && !tables ? 660 : (tileHeight - 100) * fraction) / Math.Max(dy, .001f)));
             }
             result.Add(new(slot.Id, ViewName(slot.Id), new(slot.X, slot.Y, tileWidth, tileHeight), new(tileWidth, tileHeight, fit, center, b.Right, b.Up, b.Toward)));
@@ -470,7 +470,7 @@ static class SheetLayout
         return result.ToArray();
     }
 
-    static ViewRegion[] FitViews(Vector3[] points, Vector3 center, PrintOptions options, Box drawing, float fraction)
+    static ViewRegion[] FitViews(Capture capture, Vector3 center, PrintOptions options, Box drawing, float fraction)
     {
         var ids = ViewArrangements.Views(options);
         if (ids.Length == 0)
@@ -478,7 +478,7 @@ static class SheetLayout
         var extents = ids.ToDictionary(id => id, id =>
         {
             var basis = Basis(id);
-            return new Vector2(points.Max(p => Math.Abs(Vector3.Dot(p - center, basis.Right))) * 2, points.Max(p => Math.Abs(Vector3.Dot(p - center, basis.Up))) * 2);
+            return CaptureMeasurements.For(capture).Project(capture, basis.Right, basis.Up).Half * 2;
         });
         int arrangement = ViewArrangements.Choices(options).Any(c => c.Id == options.Arrangement) ? options.Arrangement : 0;
         ViewRegion[] best = [];
@@ -507,8 +507,9 @@ static class SheetLayout
         return best;
     }
 
-    public static Sheet Render(Capture capture, IReadOnlyDictionary<string, Texture> maps, string title, LabelPart[] parts, PrintOptions options, string[] warnings, CancellationToken token, Action<string> progress, IReadOnlyDictionary<int, Capture>? viewCaptures = null, Capture? fitCapture = null, bool composeAnnotations = true, Sheet? reuseMain = null)
+    public static Sheet Render(Capture capture, IReadOnlyDictionary<string, Texture> maps, string title, LabelPart[] parts, PrintOptions options, string[] warnings, CancellationToken token, Action<string> progress, IReadOnlyDictionary<int, Capture>? viewCaptures = null, Capture? fitCapture = null, bool composeAnnotations = true, Sheet? reuseMain = null, PreparedView? preparedView = null, bool deferPreview = false)
     {
+        RenderMemory.RequirePage("sheet layout", options.Page);
         if (options.Drawing == null)
             options = FixedViewLayouts.Resolve(fitCapture ?? capture, options);
         title = PrintScale.Title(title, options.TitleBlock);
@@ -520,7 +521,8 @@ static class SheetLayout
                     Title = title
                 }
             };
-        var views = (reuseMain?.Scene is { } oldScene ? DrawingPlacements.RelocateFrames(oldScene, options) : null)
+        var views = (reuseMain?.Scene is { } oldScene ? DrawingPlacements.RelocateFrames(oldScene, options)
+            ?? DrawingPlacements.AppendFrame(oldScene, options, fitCapture ?? capture, preparedView) : null)
             ?? Plan(fitCapture ?? capture, options, true);
         var meshParts = Enumerable.Repeat(-1, capture.Meshes.Length).ToArray();
         foreach (var part in parts)
@@ -531,7 +533,7 @@ static class SheetLayout
         if (options.Drawing == null && options.Boxes == null && options.Layout == 0 && views[0].Frame == null)
         {
             var legacy = viewCaptures?.GetValueOrDefault(views[0].Id) ?? capture;
-            var renderer = new BlueprintRenderer(NormalLinework.Prepare(legacy, token, detailed: options.Detailed), maps, title, options.View, token);
+            var renderer = new BlueprintRenderer(NormalLinework.Prepare(legacy, token), maps, title, options.View, token);
             var result = renderer.Render(options, warnings, progress);
             var owners = renderer.MeshOwners();
             for (int i = 0; i < owners.Length; i++)
@@ -546,8 +548,7 @@ static class SheetLayout
         }
         if (options.Drawing != null)
             DrawingPlacements.Validate(views, options);
-        if (options.FreeLayout && views.Sum(v => (long)v.Bounds.Width * (long)v.Bounds.Height) > 16_777_216)
-            throw new InvalidOperationException("View layers exceed the retained-pixel memory budget (16,777,216 pixels). Reduce view sizes.");
+        if (options.FreeLayout) RenderMemory.RequireTilePixels(views.Sum(v => (long)v.Bounds.Width * (long)v.Bounds.Height), 16_777_216);
         int width = options.Page.Width, height = options.Page.Height;
         var colors = Colors(options.Theme);
         var canvas = new Canvas(width, height, colors.Paper, colors.Ink, options);
@@ -558,7 +559,7 @@ static class SheetLayout
         var inkTiles = new List<ViewInk>();
         var fullVisuals = new Dictionary<(int View, int Part), PartVisual>();
         Capture? preparedMain = null;
-        var sharedCurvature = reuseMain?.MainCurvature;
+        var sharedCurvature = reuseMain?.MainCurvature ?? preparedView?.Curvature;
         for (int index = 0; index < views.Length; index++)
         {
             var view = views[index];
@@ -567,22 +568,24 @@ static class SheetLayout
             progress("Drawing " + view.Name.ToLowerInvariant());
             RenderProgress.Report(stage, (float)index / views.Length);
             var tile = ReuseTile(reuseMain, view);
+            if (tile == null && preparedView?.Matches(view) == true)
+            {
+                tile = preparedView.Tile;
+                PrintDiagnostics.Record($"drawing.placement.reused view={view.Id}");
+            }
             if (tile == null)
             {
                 var viewCapture = viewCaptures?.GetValueOrDefault(view.Id) ?? capture;
-                if (options.Detailed && !ReferenceEquals(viewCapture, capture))
-                    viewCapture = NormalLinework.Prepare(viewCapture, token, detailed: true);
                 CurvatureLines? curvature = null;
                 if (ReferenceEquals(viewCapture, capture))
                 {
-                    preparedMain ??= NormalLinework.Prepare(capture, token, detailed: options.Detailed);
+                    preparedMain ??= NormalLinework.Prepare(capture, token);
                     if (sharedCurvature == null)
                     {
                         long started = Stopwatch.GetTimestamp();
-                        long allocated = GC.GetAllocatedBytesForCurrentThread();
                         sharedCurvature = CurvatureLines.Build(preparedMain, token);
                         RenderProgress.Report(stage, (float)index / views.Length);
-                        PrintDiagnostics.Record($"drawing.curvature elapsed_ms={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds} worker_allocated_bytes={GC.GetAllocatedBytesForCurrentThread() - allocated} retained_estimate_bytes={sharedCurvature.EstimatedRetainedBytes}");
+                        PrintDiagnostics.Record($"drawing.curvature elapsed_ms={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds} retained_estimate_bytes={sharedCurvature.EstimatedRetainedBytes}");
                     }
                     curvature = sharedCurvature;
                     viewCapture = preparedMain;
@@ -626,11 +629,10 @@ static class SheetLayout
         PageLayout.Decorate(canvas, title, options, PrintScale.Summary(views, options));
         NativeText.Apply(canvas.Pixels, width, height, canvas.Runs);
         token.ThrowIfCancellationRequested();
-        const long curvatureCacheBudget = 64L * 1024 * 1024;
-        var resultSheet = new Sheet(title, options, canvas.Pixels, composeAnnotations ? [] : Sheet.MakePreview(canvas.Pixels), warnings)
+        var resultSheet = new Sheet(title, options, canvas.Pixels, composeAnnotations || deferPreview ? [] : Sheet.MakePreview(canvas.Pixels), warnings)
         {
             MainInk = inkTiles.ToArray(),
-            MainCurvature = options.FreeLayout && sharedCurvature?.EstimatedRetainedBytes <= curvatureCacheBudget ? sharedCurvature : null,
+            MainCurvature = options.FreeLayout && sharedCurvature?.EstimatedRetainedBytes <= CurvatureCacheBudget ? sharedCurvature : null,
             Scene = new RenderScene(canvas.Pixels, sheetOwners, parts, views, reserved: null, options: options,
                 viewOwners: pixelViews, viewVisuals: options.FreeLayout ? fullVisuals : null)
             {
@@ -645,6 +647,8 @@ static class SheetLayout
         // notes first. Temporary default tables may not fit and must not veto it.
         return composeAnnotations ? AnnotationPainting.Compose(resultSheet, [], token) : resultSheet;
     }
+
+    internal const long CurvatureCacheBudget = 64L * 1024 * 1024;
 
     static ViewPixels? ReuseTile(Sheet? previous, ViewRegion view)
     {

@@ -26,58 +26,59 @@ static class CraftCapture
 {
 
 
-    // This entire method runs on the editor thread. No game-owned object escapes it.
     public static CapturedCraft Take(VehicleEditor editor) => TakeCancellable(editor, default);
-
-    public static CapturedCraft TakeForDrawing(VehicleEditor editor, PageSize page, bool removeMeshLimit, params Sheet?[] retained) =>
-        TakeCancellable(editor, default, page, RenderMemory.Retained(retained), removeMeshLimit);
 
     internal static CapturedCraft TakeCancellable(VehicleEditor editor, CancellationToken token, PageSize? page = null, long retained = 0, bool removeMeshLimit = false)
     {
-        var stats = new CaptureStats(removeMeshLimit);
-        var timer = System.Diagnostics.Stopwatch.StartNew();
-        try
-        {
-            stats.Begin(editor.EditingSpace.Id);
-            stats.RetainedBytes = retained;
-            stats.CandidatePixelBytes = page.HasValue ? RenderMemory.CandidatePixels(page.Value) : 0;
-            return TakeCore(editor, stats, token);
-        }
-        catch (OperationCanceledException) { stats.Failure = "cancelled"; throw; }
-        catch (OverflowException) { stats.Failure = "arithmetic-overflow"; throw; }
-        catch
-        {
-            if (stats.Failure == "none") stats.Failure = "invalid-source";
-            throw;
-        }
-        finally { stats.Log(timer.Elapsed); }
+        CapturedCraft? capture = null;
+        foreach (var _ in Scan(editor, page, retained, removeMeshLimit, true, token, value => capture = value)) { }
+        return capture!;
     }
 
-    static CapturedCraft TakeCore(VehicleEditor editor, CaptureStats stats, CancellationToken token)
+    // Advance only on the editor thread. Game-owned references are released when
+    // the scan is disposed. Only the completed detached capture goes to a worker.
+    internal static IEnumerable<int> Scan(VehicleEditor editor, PageSize? page, long retained, bool removeMeshLimit,
+        bool includeInternal, CancellationToken token, Action<CapturedCraft> complete)
     {
         var tree = editor.EditingSpace.Parts ?? throw new InvalidOperationException("Load a craft in the editor first.");
         var support = PartSupport.Load(Path.GetDirectoryName(typeof(CraftCapture).Assembly.Location)!);
-        var census = System.Diagnostics.Stopwatch.StartNew();
-        FuelHoseCapture.SampledRoute[] routes;
-        try { routes = CraftCensus.Count(tree, support, stats, token); }
-        finally { stats.CensusMilliseconds = census.ElapsedMilliseconds; }
-        stats.RequireBudget(includeInterior: false);
-        string? omittedInterior = null;
-        try { stats.RequireBudget(includeInterior: true); }
-        catch (InvalidOperationException e)
+        var stats = new CaptureStats(removeMeshLimit) { RetainedBytes = retained,
+            CandidatePixelBytes = page.HasValue ? RenderMemory.CandidatePixels(page.Value) : 0 };
+        stats.Begin(editor.EditingSpace.Id);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var routes = new List<FuelHoseCapture.SampledRoute>();
+        CapturedCraft capture;
+        try
         {
-            omittedInterior = e.Message;
-            stats.InteriorFailure = stats.Failure;
-            stats.Failure = "none";
+            DrawingMemory.Current.StageChanged?.Invoke("census");
+            foreach (var step in CraftCensus.Count(tree, support, stats, includeInternal, routes, token))
+                yield return step;
+            stats.CensusMilliseconds = elapsed.ElapsedMilliseconds;
+            stats.RequireBudget(includeInterior: false);
+            string? omittedInterior = null;
+            if (includeInternal)
+            {
+                try { stats.RequireBudget(includeInterior: true); }
+                catch (MemoryRefusal refusal) when (refusal.Decision.Kind == AdmissionKind.HardLimit)
+                {
+                    omittedInterior = refusal.Message;
+                    stats.InteriorFailure = stats.Failure;
+                    stats.Failure = "none";
+                }
+            }
+            DrawingMemory.Current.StageChanged?.Invoke("copy geometry");
+            var copy = System.Diagnostics.Stopwatch.StartNew();
+            // Read transforms and pose controls in one editor update so an animated
+            // assembly cannot combine positions from different simulation frames.
+            try { capture = CopyCraft(editor, tree, support, routes, stats, token, includeInternal, omittedInterior); }
+            finally { stats.CopyMilliseconds = copy.ElapsedMilliseconds; }
         }
-
-        var copy = System.Diagnostics.Stopwatch.StartNew();
-        try { return CopyCraft(editor, tree, support, routes, stats, token, omittedInterior); }
-        finally { stats.CopyMilliseconds = copy.ElapsedMilliseconds; }
+        finally { stats.Log(elapsed.Elapsed); }
+        complete(capture);
     }
 
     static CapturedCraft CopyCraft(VehicleEditor editor, PartTree tree, PartSupport support,
-        FuelHoseCapture.SampledRoute[] routes, CaptureStats stats, CancellationToken token, string? omittedInterior)
+        List<FuelHoseCapture.SampledRoute> routes, CaptureStats stats, CancellationToken token, bool includeInternal, string? omittedInterior)
     {
         var meshes = new List<Rendering.Mesh>();
         var identities = new List<PartIdentity>();
@@ -284,7 +285,7 @@ static class CraftCapture
         var exterior = new Capture(meshes.ToArray());
         var exteriorIds = identities.ToArray();
         var exteriorTextures = textures.Keys.ToHashSet();
-        if (omittedInterior == null)
+        if (includeInternal && omittedInterior == null)
         {
             try { CraftCensus.VisitModels(tree, true, Add); }
             catch (Exception e) when (e is InvalidOperationException or InvalidDataException)
@@ -304,7 +305,8 @@ static class CraftCapture
             warnings.Add("Internal detail geometry omitted: " + omittedInterior);
         }
         token.ThrowIfCancellationRequested();
-        var assembly = new AssemblyCapture(new(meshes.ToArray()), nodes.Values.ToArray(), identities.Select(p => p.InstanceId).ToArray(), Enumerable.Range(0, meshes.Count).Select(i => i >= exteriorCount).ToArray())
+        var assemblyGeometry = meshes.Count == exteriorCount ? exterior : new Capture(meshes.ToArray());
+        var assembly = new AssemblyCapture(assemblyGeometry, nodes.Values.ToArray(), identities.Select(p => p.InstanceId).ToArray(), Enumerable.Range(0, meshes.Count).Select(i => i >= exteriorCount).ToArray())
         {
             Topology = CraftIdentityCapture.Take(tree)
         };

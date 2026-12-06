@@ -55,7 +55,7 @@ static class PreviewUpdates
             } == old;
     }
 
-    public static Sheet Repaint(Sheet main, PrintOptions options, CancellationToken token)
+    public static Sheet Repaint(Sheet main, PrintOptions options, CancellationToken token, bool deferPreview = false)
     {
         if (!CanRepaint(main, options))
             throw new InvalidOperationException("This change needs a geometry render.");
@@ -79,7 +79,7 @@ static class PreviewUpdates
             Title = title,
             Options = options,
             Rgb = canvas.Pixels,
-            PreviewRgba = Sheet.MakePreview(canvas.Pixels),
+            PreviewRgba = deferPreview ? [] : Sheet.MakePreview(canvas.Pixels),
             Scene = scene.WithBase(canvas.Pixels, options, WearPlacement.Lettering(canvas.Runs, options.Page)),
             Labels = [],
             Details = []
@@ -101,7 +101,7 @@ static class PreviewUpdates
         bool cached = CanRepaint(main, options);
         Sheet fresh;
         if (cached)
-            fresh = Repaint(main, options, token);
+            fresh = Repaint(main, options, token, deferPreview: true);
         else
         {
             var source = previous.PoseSource ?? throw new InvalidOperationException("Generate PawPrint to capture this craft first.");

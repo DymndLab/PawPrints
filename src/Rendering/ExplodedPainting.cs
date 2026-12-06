@@ -22,7 +22,7 @@ static class ExplodedPainting
 
     public static Sheet Compose(Sheet original, Sheet displayed, ExplodedDetail[] details, PartLabel[] labels, CancellationToken token,
         bool moveLabels = false, TableLayout? tables = null, ViewCaptionMark[]? captions = null, bool reuseTiles = true,
-        bool preserveDisplayedContent = true)
+        bool preserveDisplayedContent = true, RenderedDetail? placement = null)
     {
         if (details.Length > Limit)
             throw new InvalidOperationException($"Up to {Limit} exploded details per sheet.");
@@ -56,8 +56,7 @@ static class ExplodedPainting
             {
                 var unresolved = PaintUnresolved(canvas, detail, previousTile, token);
                 remainingPixels -= (long)unresolved.Pixels.Width * unresolved.Pixels.Height;
-                if (original.Options.FreeLayout && remainingPixels < 0)
-                    throw new InvalidOperationException("View layers exceed the retained-pixel memory budget (16,777,216 pixels). Reduce view sizes.");
+                if (original.Options.FreeLayout) RenderMemory.RequireTilePixels(16_777_216 - remainingPixels, 16_777_216);
                 rendered.Add(unresolved);
                 views.Add(new(detail.ViewId, SheetLayout.ViewName(detail.ViewId), detail.Bounds, unresolved.Frame));
                 reserved.Add(unresolved.CaptionBounds);
@@ -70,6 +69,8 @@ static class ExplodedPainting
             var poses = baseline.Poses;
             bool samePose = displayed.Scene != null && !displayed.Scene.detailsCacheInvalid && displayed.Scene.Poses.SequenceEqual(poses);
             var prior = reuseTiles && samePose && previousTile?.Definition.SourceIssue == DetailSourceIssue.None ? previousTile : null;
+            if (prior == null && placement?.Definition.Id == detail.Id && samePose)
+                prior = placement;
             // Moving a fitted detail pins its existing camera. That is still the
             // same projection and can reuse the cached geometry pixels.
             bool sameCamera = prior != null && (detail.Camera == prior.Definition.Camera || detail.Camera == prior.Frame);
@@ -86,8 +87,7 @@ static class ExplodedPainting
             if (original.Options.FreeLayout)
             {
                 remainingPixels -= (long)tile.Pixels.Width * tile.Pixels.Height;
-                if (remainingPixels < 0)
-                    throw new InvalidOperationException("View layers exceed the retained-pixel memory budget (16,777,216 pixels). Reduce view sizes.");
+                RenderMemory.RequireTilePixels(16_777_216 - remainingPixels, 16_777_216);
             }
             var box = tile.Definition.Bounds;
             int left = (int)box.X + 12, top = (int)box.Y + 12;
@@ -142,6 +142,8 @@ static class ExplodedPainting
             rendered.Add(tile with
             {
                 CaptionBounds = captionBounds,
+                ScaleLabelBounds = scale.Length == 0 ? null : new Box((int)(center - scale.Length * NativeText.MonoWidth(15) / 2),
+                    captionY + 2 * font + 8, scale.Length * NativeText.MonoWidth(15), 19),
                 CaptionFont = font,
                 GeometryBounds = inkRight < inkLeft ? new(left, top, 0, 0) : new(left + inkLeft, top + inkTop, inkRight - inkLeft + 1, inkBottom - inkTop + 1)
             });

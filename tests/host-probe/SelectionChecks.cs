@@ -28,6 +28,16 @@ static class SelectionChecks
             Call("RequestAnnotationEdit", 1);
             check(Value("requestedViewDelete") == 103 && Value("requestedHeightDelete") == -1 && Value("requestedDelete") == -1 && Value("requestedReference") == -1,
                 "Delete targets the selected view even when another object is hovered");
+            Call("RequestAnnotationEdit", 4);
+            check(Value("requestedReference") == 8 && Value("selectedCanvasView") == 103 && Value("selectedKitten") == -1,
+                "F targets the outlined reference without requiring or changing selection");
+            Set("selectedCanvasView", -1);
+            Set("selectedKitten", 7);
+            Call("RequestAnnotationEdit", 4);
+            check(Value("requestedReference") == 8, "F prefers the hovered reference over a different selected reference");
+            Set("hoveredKitten", -1);
+            Call("RequestAnnotationEdit", 4);
+            check(Value("requestedReference") == 7, "F still flips the selected reference when none is hovered");
             Call("SelectHeight", 102);
             Call("SelectLabel", 9);
             check(Value("selectedHeight") == -1, "Selecting a label clears dimension selection");

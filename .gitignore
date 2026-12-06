@@ -47,6 +47,12 @@ credentials.json
 service-account*.json
 
 # Local workspaces and assistant configuration
+# Local brand artwork for announcements
+/PawPrints-Black.png
+/PawPrints-Blue.png
+/PawPrints-White.png
+/PawPrints-Yellow.png
+
 *.code-workspace
 AGENTS.md
 CLAUDE.md

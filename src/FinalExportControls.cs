@@ -6,7 +6,7 @@ namespace Blueprint;
 
 public sealed partial class BlueprintMod
 {
-    sealed record ExportKey(RenderRevision Revision, PageSize Output, bool Detailed, string Date);
+    sealed record ExportKey(RenderRevision Revision, PageSize Output, string Date);
     sealed record ExportResult(FinalPng Image, PendingPng? File = null);
     enum ExportAction { Save, Preview, Smaller, Write }
     static Task<ExportResult>? saveTask;
@@ -17,7 +17,7 @@ public sealed partial class BlueprintMod
     static ExportAction exportAction;
     static FinalPng? finalOriginal, finalCopy;
     static PreviewTexture? finalTexture;
-    static bool reviewExport, actualPixels, detailedExport;
+    static bool reviewExport, actualPixels;
     static int targetChoice, customMegabytes = 5;
     static readonly string[] targetNames = ["None", "5 MB", "10 MB", "20 MB", "Custom"];
     static long ExportTarget => 1_000_000L * (targetChoice switch
@@ -25,8 +25,7 @@ public sealed partial class BlueprintMod
         1 => 5, 2 => 10, 3 => 20, 4 => customMegabytes, _ => 0
     });
 
-    static ExportKey CurrentExportKey => new(CurrentRenderRevision, sheet!.Options.OutputPage,
-        detailedExport && FinalPng.Is4K(sheet.Options.OutputPage), CompanyTitleBlock.LocalDate());
+    static ExportKey CurrentExportKey => new(CurrentRenderRevision, sheet!.Options.OutputPage, CompanyTitleBlock.LocalDate());
     static bool ExportMatches => ReferenceEquals(exportSource, sheet) && sheet != null &&
         PrintIsCurrent && ExportRefreshBlock == null && CurrentExportKey == exportKey;
 
@@ -44,18 +43,24 @@ public sealed partial class BlueprintMod
     static void BeginFinalExport(bool review)
     {
         if (busy || sheet == null || !PrintIsCurrent || ExportRefreshBlock != null) return;
+        if (issuing == null)
+        {
+            Action restart = () => BeginFinalExport(review);
+            SubmitDrawing(review ? "final PNG preview" : "PNG export", restart, restart);
+            return;
+        }
         ResetFinalExport();
         exportSource = sheet;
         var key = exportKey = CurrentExportKey;
         var accepted = sheet;
-        var content = key.Detailed ? document?.Snapshot() : null;
         long retained = RenderMemory.Retained(sheet, basePrint);
         RunExport(review ? ExportAction.Preview : ExportAction.Save, "Preparing PNG", token =>
-            new(FinalPng.Prepare(accepted, content, key.Detailed, key.Date, retained, token)), retained);
+            new(FinalPng.Prepare(accepted, key.Date, retained, token)), retained);
     }
 
     static void RunExport(ExportAction action, string label, Func<CancellationToken, ExportResult> work, long retained = 0)
     {
+        pngAction = issuing;
         exportAction = action;
         var token = (exportCancel = new()).Token;
         var reporter = exportProgress = new(label);
@@ -65,6 +70,12 @@ public sealed partial class BlueprintMod
 
     static void BeginSmallerCopy(FinalPng original, long target)
     {
+        if (issuing == null)
+        {
+            Action restart = () => BeginSmallerCopy(original, target);
+            SubmitDrawing("smaller PNG", restart, restart);
+            return;
+        }
         long retained = RenderMemory.Retained(sheet, basePrint) + original.Rgb.LongLength +
             original.Encoded.Array!.LongLength + 8L * original.Size.Width * original.Size.Height;
         RunExport(ExportAction.Smaller, "Preparing smaller PNG",
@@ -73,14 +84,29 @@ public sealed partial class BlueprintMod
 
     static void WriteFinal(FinalPng image)
     {
+        if (issuing == null)
+        {
+            Action restart = () => WriteFinal(image);
+            SubmitDrawing("save PNG", restart, restart);
+            return;
+        }
         var folder = exportFolder;
         if (folder == null) { ResetFinalExport(); exportSetupOpen = true; return; }
         string title = sheet!.Title;
-        RunExport(ExportAction.Write, "Saving PNG", token => new(image, image.Stage(folder, title, token)));
+        long retained = RenderMemory.Retained(sheet, basePrint);
+        foreach (var png in new[] { image, finalOriginal, finalCopy }.OfType<FinalPng>().Distinct())
+            retained = checked(retained + png.Rgb.LongLength + png.Encoded.Array!.LongLength);
+        RunExport(ExportAction.Write, "Saving PNG", token =>
+        {
+            DrawingMemory.Current.Require("publish PNG", 65536, retained);
+            return new(image, image.Stage(folder, title, token));
+        }, retained);
     }
 
     static void ResetFinalExport()
     {
+        EndAction(pngAction, "cancelled");
+        pngAction = null;
         if (exportCancel is { } cancel && saveTask is { } task)
         {
             cancel.Cancel();
@@ -110,11 +136,14 @@ public sealed partial class BlueprintMod
         if (exportKey == null) return;
         if (!ExportMatches)
         {
+            EndAction(pngAction, "stale");
             ResetFinalExport();
             AddActivity("export.stale", "The drawing changed. Prepare the PNG again.", notify: true);
             return;
         }
         if (saveTask?.IsCompleted != true) return;
+        var operation = pngAction;
+        pngAction = null;
         var task = saveTask;
         saveTask = null;
         using var cancel = exportCancel!;
@@ -127,6 +156,7 @@ public sealed partial class BlueprintMod
             if (pending != null)
             {
                 string path = pending.Publish();
+                EndAction(operation, "completed");
                 status = "Saved: " + path;
                 AddActivity("export.saved", $"PNG saved. {Describe(result.Image)}", notify: true);
                 PrintDiagnostics.Record("save.complete");
@@ -135,7 +165,8 @@ public sealed partial class BlueprintMod
             }
             if (exportAction == ExportAction.Save && (ExportTarget == 0 || result.Image.Encoded.Count <= ExportTarget))
             {
-                WriteFinal(result.Image);
+                if (operation != null) ExecuteDrawing(operation, () => WriteFinal(result.Image));
+                else WriteFinal(result.Image);
                 return;
             }
             var texture = new PreviewTexture(result.Image.Size.Width, result.Image.Size.Height, Sheet.MakePreview(result.Image.Rgb));
@@ -145,14 +176,18 @@ public sealed partial class BlueprintMod
             else finalOriginal = result.Image;
             reviewExport = true;
             status = "Final PNG ready";
+            EndAction(operation, "completed");
         }
+        catch (MemoryRefusal refusal) { AskMemory(operation, refusal); }
         catch (OperationCanceledException)
         {
+            EndAction(operation, "cancelled");
             ResetFinalExport();
             AddActivity("export.cancelled", "PNG export cancelled.", notify: true);
         }
         catch (Exception e)
         {
+            EndAction(operation, "handled failure", e);
             if (!reviewExport) ResetFinalExport();
             PrintDiagnostics.Error("save", e);
             ReportFailure("PNG export failed: " + e.Message);
@@ -181,7 +216,7 @@ public sealed partial class BlueprintMod
         {
             annotationKeysActive = false;
             var displayed = finalCopy ?? original;
-            ImGui.Text($"{(exportKey!.Detailed ? "Detailed" : "Normal")} original   {Describe(original)}");
+            ImGui.Text($"Original   {Describe(original)}");
             if (ExportTarget > 0) ImGui.Text($"Target {ExportTarget:N0} bytes");
             if (finalCopy != null) ImGui.Text($"Smaller copy   {Describe(displayed)}");
             ImGui.BeginDisabled(busy);

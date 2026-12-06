@@ -131,6 +131,16 @@ static class AnnotationChecks
             Key = "A"
         };
         var keyedBox = AnnotationText.Bounds(socketKey);
+        var centered = new Box(-12, -12, 24, 24);
+        foreach (int horizontalSign in new[] { -1, 1 })
+        foreach (int upDown in new[] { -1, 1 })
+        foreach (float degrees in new[] { 0f, 17.99f, 18f, 18.01f, 35f })
+        {
+            var target = new Vector2(horizontalSign * 100, upDown * 100 * MathF.Tan(degrees * MathF.PI / 180));
+            var expected = new Vector2(horizontalSign * 12, degrees <= 18 ? 0 : upDown * 12);
+            check(LeaderRouting.TextSocket(socketKey, centered, target) == expected,
+                $"Boxed label at {horizontalSign},{upDown} and {degrees} degrees uses the intended attachment");
+        }
         check(LeaderRouting.TextSocket(socketKey, keyedBox, new(keyedBox.Right + 40, keyedBox.Bottom + 40)) == new Vector2(keyedBox.Right, keyedBox.Bottom), "Boxed keys connect at a nearest corner or side midpoint");
         var coneOwners = Enumerable.Repeat(-1, Sheet.Width * Sheet.Height).ToArray();
         var coneBoundary = new List<Vector2>();

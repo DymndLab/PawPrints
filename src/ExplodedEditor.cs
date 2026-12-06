@@ -97,7 +97,7 @@ public sealed partial class BlueprintMod
             {
                 captureForDetail = true;
                 Generate(editor);
-                if (renderTask == null)
+                if (pendingScan == null && renderTask == null)
                     captureForDetail = false;
             }
             return;
@@ -116,7 +116,7 @@ public sealed partial class BlueprintMod
     }
 
 
-    static void QueueDetails(ExplodedDetail[] details)
+    static void QueueDetails(ExplodedDetail[] details, RenderedDetail? prepared = null)
     {
         if (busy || basePrint?.DetailSource == null || sheet == null || document == null)
             return;
@@ -137,21 +137,22 @@ public sealed partial class BlueprintMod
         StartRender(token =>
         {
             long started = Stopwatch.GetTimestamp();
-            long allocated = GC.GetAllocatedBytesForCurrentThread();
-            var result = ExplodedPainting.Compose(original, current, details, labels, token, true, tables);
-            PrintDiagnostics.Record($"drawing.exploded.edit details={details.Length} page_pixels={(long)result.PixelWidth * result.PixelHeight} compose_ms={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds} worker_allocated_bytes={GC.GetAllocatedBytesForCurrentThread() - allocated}");
+            var result = ExplodedPainting.Compose(original, current, details, labels, token, true, tables, placement: prepared);
+            PrintDiagnostics.Record($"drawing.exploded.edit details={details.Length} page_pixels={(long)result.PixelWidth * result.PixelHeight} compose_ms={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
             return result with { Notice = "Exploded detail updated. Drag its caption to move; drag the lower-right corner to resize." };
-        });
+        }, prepared == null ? 0 : prepared.Pixels.Ink.LongLength + 4L * prepared.Pixels.MeshOwners.LongLength);
     }
 
 
-    static void QueueDetail(ExplodedDetail detail)
+    static void QueueDetail(ExplodedDetail detail) => QueuePreparedDetail(detail, null);
+
+    static void QueuePreparedDetail(ExplodedDetail detail, RenderedDetail? prepared)
     {
         selectedDetail = detail.Id;
         var old = document!.Details.FirstOrDefault(d => d.Id == detail.Id);
         detail = DetailFrames.PrepareEdit(old, detail, Options);
         var existing = document!.Details;
-        QueueDetails(existing.Any(d => d.Id == detail.Id) ? existing.Select(d => d.Id == detail.Id ? detail : d).ToArray() : [.. existing, detail]);
+        QueueDetails(existing.Any(d => d.Id == detail.Id) ? existing.Select(d => d.Id == detail.Id ? detail : d).ToArray() : [.. existing, detail], prepared);
     }
 
 

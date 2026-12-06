@@ -261,10 +261,12 @@ static class GenerationRecoveryChecks
                 saved.Render(restarted with { Assembly = changedAssembly }, null, null, default);
                 check(false, "A structurally edited vehicle cannot inherit a cross-session binding");
             }
-            catch (InvalidOperationException e)
+            catch (DrawingVehicleMismatch e)
             {
-                check(e.Message.Contains("differs"), "A changed scale rejects the edited cross-session vehicle before rendering");
+                check(e.Message.Contains("differs"), "A mismatched vehicle requests vehicle selection before rendering");
             }
+            check(saved.Render(restarted, null, null, default).Labels.Length == afterRestart.Labels.Length,
+                "The same saved drawing can open with its original vehicle after a mismatch");
             var recaptured = source with
             {
                 Assembly = source.Assembly with
