@@ -58,8 +58,7 @@ static class DetailPartSizing
             throw new InvalidOperationException("Choose a positive part scale between 1:0.01 and 1:1000000.");
         float scale = PrintScale.Density(options) / sizing.Ratio;
         var axes = SheetLayout.Basis(view);
-        var points = geometry.Capture.Meshes.SelectMany(m => m.WorldVertices()).ToArray();
-        var center = sizing.Center ?? (points.Aggregate(new Vector3(float.PositiveInfinity), Vector3.Min) + points.Aggregate(new Vector3(float.NegativeInfinity), Vector3.Max)) * .5f;
+        var center = sizing.Center ?? CaptureMeasurements.For(geometry.Capture).Center;
         float low = 0, high = float.PositiveInfinity;
         void Limit(float location, float extent, float half)
         {

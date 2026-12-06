@@ -78,6 +78,478 @@ static class DrawingAcceptance
         return true;
     }
 
+    static void LoadVehicle(string vehicles, string name)
+    {
+        using var reader = File.OpenText(Path.Combine(vehicles, name, "vehicle.xml"));
+        var data = (VehicleSaveData)VehicleSaves.VehicleSerializer.Deserialize(reader)!;
+        data.OnDataLoad(KSA.Mod.Empty);
+        var parts = PartTree.Deserialize(new PartTreeData { Root = data.RootPartInstance!, SequenceEnvironments = data.SequenceEnvironments, FuelLinks = data.FuelLinks });
+        if (KSA.Program.Editor != null)
+            KSA.Program.Editor.LaunchNewVehicle = false;
+        KSA.Program.Editor?.Dispose();
+        KSA.Program.Editor = new VehicleEditor(null, true);
+        KSA.Program.EditorFlag = true;
+        Universe.SetSimulationSpeed(0);
+        KSA.Program.Editor.EditingSpace.Id = name;
+        KSA.Program.Editor.LoadVehicle(parts);
+    }
+
+    static readonly string? largeFixture = Environment.GetEnvironmentVariable("BLUEPRINT_LARGE_CRAFT_QA");
+    static long scanResumeAt, decisionUntil;
+
+    static bool AdvanceScan() => Environment.TickCount64 >= scanResumeAt;
+
+    static void Finish()
+    {
+        finished = true;
+        if (Environment.GetEnvironmentVariable("BLUEPRINT_ACCEPTANCE_HOLD") != "1")
+            KSA.Program.Instance.RequestExit();
+    }
+
+    static void CheckReport(string instance)
+    {
+        Call("OpenReport", new object?[] { null });
+        string preview = (string)Field("reportText")!;
+        string path = Path.Combine(instance, $"diagnostic-acceptance-{Guid.NewGuid():N}.zip");
+        Call("SaveReportFile", path, false);
+        ((Task)Field("reportSave")!).GetAwaiter().GetResult();
+        Call("PollReportSave");
+        using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+        using var reader = new StreamReader(zip.GetEntry("report.txt")!.Open());
+        if (Field("savedReport") is not true || preview.Length == 0 || reader.ReadToEnd() != preview ||
+            (zip.GetEntry("vehicle.xml") != null) != (Field("includeCraftFile") is true))
+            throw new Exception("Saved diagnostic report differs from its preview");
+        evidence.Add(new { reportFile = path, matchesPreview = true });
+        Set("reportOpen", false);
+    }
+
+    static readonly bool multiView = Environment.GetEnvironmentVariable("BLUEPRINT_MULTI_VIEW") == "1";
+    static readonly int[] trialCameras = [4, 2, 1, 3];
+    static readonly bool fourViewStarter = Environment.GetEnvironmentVariable("BLUEPRINT_TEMPLATE_TRIAL") == "1";
+    static readonly bool legacyFixture = Environment.GetEnvironmentVariable("BLUEPRINT_LEGACY_PLACEMENT_QA") == "1";
+    static int trialView;
+    static long viewStarted;
+
+    static void StartTrialView()
+    {
+        viewStarted = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Call("BeginViewDraft", null, trialCameras[trialView]);
+    }
+
+    static void LargeCraft(string instance)
+    {
+        var (width, height, preset) = Environment.GetEnvironmentVariable("BLUEPRINT_TRIAL_HEIGHT") switch
+        {
+            "1080" => (1920, 1080, 0),
+            "1440" => (2560, 1440, 1),
+            null or "2160" => (3840, 2160, 2),
+            _ => throw new ArgumentException("Unknown large craft resolution")
+        };
+        var result = Path.Combine(instance, "large-craft-acceptance.json");
+        void Record(object value) => File.WriteAllText(result, JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
+        if (phase == 30)
+        {
+            if (string.IsNullOrWhiteSpace(largeFixture) || Path.GetFileName(largeFixture) != largeFixture)
+                throw new Exception("Expected a craft directory name in the disposable profile");
+            Record(new { craft = largeFixture, stage = "loading in KSA" });
+            PlacementCounters.Start(Mod.Assembly);
+            LoadVehicle(Path.Combine(instance, "Vehicles"), largeFixture);
+            phase = 31;
+            frames = 0;
+            return;
+        }
+        if (phase == 38)
+        {
+            if (Environment.TickCount64 < decisionUntil) return;
+            Call("CancelMemoryQuestion", "declined");
+            CheckReport(instance);
+            WriteEvidence(instance);
+            Finish();
+            return;
+        }
+        if (Field("memoryQuestion") is { } question)
+        {
+            var refusal = Get(question, "Refusal");
+            var decision = Get(refusal, "Decision");
+            Record(new { craft = largeFixture, stage = Get(decision, "Stage").ToString(),
+                outcome = Get(decision, "Kind").ToString(), reason = Get(decision, "Reason").ToString(),
+                resourceUsed = decision.GetType().GetProperty("ResourceUsed")!.GetValue(decision),
+                resourceLimit = decision.GetType().GetProperty("ResourceLimit")!.GetValue(decision),
+                additionalBytes = Get(decision, "Additional"), retainedBytes = Get(decision, "Retained"),
+                message = ((Exception)refusal).Message, acceptedViews = Field("sheet") == null ? 0 : Views.Length, overrideAttempted = false });
+            decisionUntil = Environment.TickCount64 + 45000;
+            phase = 38;
+            return;
+        }
+        if (Field("pendingScan") != null || Field("renderTask") != null || Field("ghostTask") != null || Field("saveTask") != null)
+            return;
+        if (phase == 39)
+        {
+            if (ReferenceEquals(before, Sheet)) throw new Exception("Legacy drawing did not reopen.");
+            Count(3);
+            var first = Views[0];
+            var center = new Vector2((float)Get(first, "X") * (int)Get(Sheet, "PixelWidth") + 8,
+                (float)Get(first, "Y") * (int)Get(Sheet, "PixelHeight") + 8);
+            var moved = T("DrawingPlacements").GetMethod("Move")!.Invoke(null,
+                [Drawing, Get(first, "Id"), center, Get(Sheet, "Options"), false])!;
+            before = Drawing;
+            Call("QueueDrawing", moved, false, -1, null);
+            phase = 40;
+            return;
+        }
+        if (phase == 40)
+        {
+            Count(3);
+            if (Drawing.Equals(before)) throw new Exception("Could not edit converted views.");
+            evidence.Add(new { legacyReopenedAndEdited = true });
+            WriteEvidence(instance);
+            Finish();
+            return;
+        }
+        if (phase == 31)
+        {
+            if (frames < 90 || Acceptance.LoadPending(KSA.Program.Editor!)) return;
+            Call("OpenExport");
+            Call("DiscardDrawingDraft");
+            Set("outputTarget", 0);
+            Set("pageOrientation", 3);
+            Set("desktopPreset", preset);
+            Set("customWidth", width);
+            Set("customHeight", height);
+            Call("ChooseLayout", null, false, Field("setupStage"), false, false);
+            if (fourViewStarter)
+            {
+                var starters = (Array)T("StarterDrawings").GetField("All")!.GetValue(null)!;
+                var entry = starters.Cast<object>().Single(e => Equals(Get(e, "Item1"), "Orthographic + ISO"));
+                var template = Get(entry, "Item2");
+                var oriented = T("StarterDrawings").GetMethod("ForAngle")!.Invoke(null, [template, 3]);
+                Call("SelectNewDrawingTemplate", template, oriented, true);
+                viewStarted = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            }
+            Call("StartDrawing", KSA.Program.Editor);
+            phase = fourViewStarter ? 34 : 32;
+        }
+        else if (phase == 32)
+        {
+            Count(0);
+            if (legacyFixture)
+            {
+                var fixedLayout = Copy(Field("boxLayout")!, ("Template", 0), ("A", 3), ("B", -1), ("C", 1), ("D", 3));
+                var options = Copy(Get(Sheet, "Options"), ("Drawing", null!), ("Boxes", fixedLayout), ("WearSeed", 1234567u));
+                viewStarted = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                Call("GenerateDrawing", KSA.Program.Editor!, true, null, false, options);
+                phase = 34;
+                return;
+            }
+            if ((int)Get(Get(Sheet, "Options"), "CustomWidth") != width || (int)Get(Get(Sheet, "Options"), "CustomHeight") != height)
+                throw new Exception("Unexpected large craft page dimensions");
+            StartTrialView();
+            Record(new { craft = largeFixture, stage = "requested first isometric view", queuedScan = Field("pendingScan") != null });
+            phase = 33;
+        }
+        else if (phase == 33)
+        {
+            if (!multiView)
+            {
+                if (Commit(.5f, .42f)) phase = 34;
+                return;
+            }
+            var ghost = Field("ghostPixels") ?? throw new Exception("View preview failed: " + Field("status"));
+            float fit = Math.Max(Convert.ToSingle(Get(ghost, "Width")) / (.42f * (int)Get(Sheet, "PixelWidth")),
+                Convert.ToSingle(Get(ghost, "Height")) / (.34f * (int)Get(Sheet, "PixelHeight")));
+            if (fit > 1.02f)
+            {
+                PlacementCounters.Record($"view {trialView+1} initial ready");
+                Set("draftRatio", (float)Field("draftRatio")! * fit * 1.1f);
+                Call("PrepareView");
+                return;
+            }
+            PlacementCounters.Record($"view {trialView+1} final draft ready");
+            if (Commit(trialView % 2 == 0 ? .26f : .74f, trialView < 2 ? .25f : .59f)) phase = 34;
+        }
+        else if (phase == 34)
+        {
+            Count(legacyFixture ? 3 : fourViewStarter ? 4 : trialView + 1);
+            PlacementCounters.Record($"view {trialView+1} accepted");
+            Call("Save");
+            phase = 35;
+        }
+        else if (phase == 35)
+        {
+            string status = (string)Field("status")!;
+            if (!status.StartsWith("Saved: ")) throw new Exception("Large craft export: " + status);
+            using var png = File.OpenRead(status[7..]);
+            Span<byte> header = stackalloc byte[24];
+            png.ReadExactly(header);
+            if (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[16..]) != width ||
+                System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[20..]) != height)
+                throw new Exception("Unexpected large craft PNG dimensions");
+            if (multiView)
+            {
+                var cameras = Views.Select(v => (int)Get(v, "Camera")).ToArray();
+                if (!cameras.SequenceEqual(trialCameras.Take(trialView + 1))) throw new Exception("Unexpected cameras");
+                var row = new { count = trialView + 1, cameras, start = viewStarted,
+                    end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), path = status[7..] };
+                File.AppendAllText(Path.Combine(instance, $"blip-views-{height}.jsonl"), JsonSerializer.Serialize(row) + Environment.NewLine);
+                if (++trialView < trialCameras.Length)
+                {
+                    StartTrialView();
+                    phase = 33;
+                    frames = 0;
+                    return;
+                }
+            }
+            Record(new { craft = largeFixture, outcome = "exported", width, height, path = status[7..],
+                views = Views.Select(v => new { camera = Get(v, "Camera"), parent = v.GetType().GetProperty("Parent")!.GetValue(v) }).ToArray(),
+                start = viewStarted, end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
+            PlacementCounters.Record("exported");
+            PlacementCounters.Save(instance);
+            if (legacyFixture)
+            {
+                if (!Views.Select(v => (int)Get(v, "Camera")).SequenceEqual([3,1,3]))
+                    throw new Exception("Fixed conversion lost an assigned or repeated camera.");
+                if (Call("SaveDrawingProject") is not true) throw new Exception("Fixed project save failed.");
+                before = Sheet;
+                Call("OpenDrawingProject", KSA.Program.Editor!, Field("savedProjectName"));
+                phase = 39;
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("BLUEPRINT_PLACEMENT_STABILITY") == "1")
+            {
+                native = State();
+                detailStage = 1;
+                return;
+            }
+            CheckReport(instance);
+            WriteEvidence(instance);
+            Finish();
+        }
+    }
+
+    static int detailStage, canceledDrafts;
+    static long detailBegin, detailConfirm;
+    static string? savedDrawing;
+    static object? beforeDetail;
+    static string? detailPixels, detailOwners;
+    static string Digest(byte[] data) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+
+    static void PlacementStability(string instance)
+    {
+        if (Field("pendingScan") != null || Field("renderTask") != null || Field("saveTask") != null) return;
+        if (State() != native) throw new Exception("Placement changed the editor craft.");
+        if (detailStage == 1 && canceledDrafts < 3)
+        {
+            var accepted = Sheet;
+            Call("BeginViewDraft", null, 4);
+            Call("CancelGhost");
+            if (!ReferenceEquals(accepted, Sheet) || Field("ghostTask") != null || Field("ghostPixels") != null)
+                throw new Exception("Cancel failed to retain the accepted drawing.");
+            canceledDrafts++;
+            return;
+        }
+        if (detailStage == 1)
+        {
+            var assembly = Get(Get(Sheet, "PoseSource"), "Assembly");
+            var root = (uint)T("ExplodedPainting").GetMethod("WholeCraftRoot")!.Invoke(null, [assembly])!;
+            var detail = Call("NewDetail", root, root, "Placement fixture")!;
+            beforeDetail = Sheet;
+            detailBegin = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Call("PreviewDetail", detail);
+            detailStage++;
+        }
+        else if (detailStage == 2 && Field("ghostTask") == null)
+        {
+            detailConfirm = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (Commit(.5f, .45f, false)) detailStage++;
+        }
+        else if (detailStage == 3)
+        {
+            if (ReferenceEquals(beforeDetail, Sheet)) throw new Exception("Exploded placement failed: " + Field("status"));
+            var tile = ((Array)Get(Scene, "Details")).GetValue(0)!;
+            var pixels = Get(tile, "Pixels");
+            detailPixels = Digest((byte[])Get(pixels, "Ink"));
+            detailOwners = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(((int[])Get(pixels, "MeshOwners")).AsSpan())));
+            evidence.Add(new { canceledDrafts, detailBegin, detailConfirm, end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                detailPixels, detailOwners });
+            if (Call("SaveDrawingProject") is not true) throw new Exception("Editable save failed: " + Field("status"));
+            savedDrawing = (string)Field("savedProjectName")!;
+            beforeDetail = Sheet;
+            Call("OpenDrawingProject", KSA.Program.Editor!, savedDrawing);
+            detailStage++;
+        }
+        else if (detailStage == 4)
+        {
+            Count(4);
+            if (ReferenceEquals(beforeDetail, Sheet)) throw new Exception("Reopen failed: " + Field("status"));
+            var tile = ((Array)Get(Scene, "Details")).GetValue(0)!;
+            var pixels = Get(tile, "Pixels");
+            if (detailPixels != Digest((byte[])Get(pixels, "Ink")) ||
+                detailOwners != Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Runtime.InteropServices.MemoryMarshal.AsBytes(((int[])Get(pixels, "MeshOwners")).AsSpan()))))
+                throw new Exception("Reopening changed the exploded tile or mesh owners.");
+            evidence.Add(new { reopened = true, nativeUnchanged = true });
+            WriteEvidence(instance);
+            Finish();
+        }
+    }
+
+    static void WriteEvidence(string instance) =>
+        File.WriteAllText(Path.Combine(instance, "drawing-acceptance.json"), JsonSerializer.Serialize(evidence, new JsonSerializerOptions { WriteIndented = true }));
+
+    static string lastCommand = "";
+    static string? button;
+    static string? checkbox;
+    static bool expandReport;
+
+    static void PressButton(Brutal.ImGuiApi.ImString __0, ref bool __result)
+    {
+        if (button == null || __0.ToString() != button) return;
+        button = null;
+        __result = true;
+    }
+
+    static void ToggleCheckbox(Brutal.ImGuiApi.ImString __0, ref bool __1, ref bool __result)
+    {
+        if (checkbox == null || __0.ToString() != checkbox) return;
+        checkbox = null;
+        __1 = !__1;
+        __result = true;
+    }
+
+    static void ExpandReport(Brutal.ImGuiApi.ImString __0)
+    {
+        if (!expandReport || __0.ToString() != "Report details") return;
+        expandReport = false;
+        Brutal.ImGuiApi.ImGui.SetNextItemOpen(true);
+    }
+
+    static bool diagnosticsReviewed;
+
+    static void DiagnosticScreens(string instance)
+    {
+        var commandPath = Path.Combine(instance, "diagnostic-qa-command.txt");
+        var responsePath = Path.Combine(instance, "diagnostic-qa-response.txt");
+        if (lastCommand == "")
+        {
+            var gui = typeof(Brutal.ImGuiApi.ImGui);
+            var harmony = new HarmonyLib.Harmony("blueprint.acceptance");
+            foreach (var method in gui.GetMethods().Where(m => m.Name == "Button" && m.ReturnType == typeof(bool)
+                && m.GetParameters().FirstOrDefault()?.ParameterType == typeof(Brutal.ImGuiApi.ImString)))
+                harmony.Patch(method, postfix: new HarmonyLib.HarmonyMethod(typeof(DrawingAcceptance)
+                    .GetMethod(nameof(PressButton), BindingFlags.Static | BindingFlags.NonPublic)!));
+            foreach (var method in gui.GetMethods().Where(m => m.Name == "Checkbox" && m.ReturnType == typeof(bool)
+                && m.GetParameters() is [var label, var value] && label.ParameterType == typeof(Brutal.ImGuiApi.ImString)
+                && value.ParameterType == typeof(bool).MakeByRefType()))
+                harmony.Patch(method, postfix: new HarmonyLib.HarmonyMethod(typeof(DrawingAcceptance)
+                    .GetMethod(nameof(ToggleCheckbox), BindingFlags.Static | BindingFlags.NonPublic)!));
+            foreach (var method in gui.GetMethods().Where(m => m.Name == "CollapsingHeader" &&
+                m.GetParameters().FirstOrDefault()?.ParameterType == typeof(Brutal.ImGuiApi.ImString)))
+                harmony.Patch(method, prefix: new HarmonyLib.HarmonyMethod(typeof(DrawingAcceptance)
+                    .GetMethod(nameof(ExpandReport), BindingFlags.Static | BindingFlags.NonPublic)!));
+            File.WriteAllText(responsePath, lastCommand = "ready");
+        }
+        if (!File.Exists(commandPath)) return;
+        string command;
+        try { command = File.ReadAllText(commandPath).Trim(); }
+        catch (IOException) { return; }
+        if (command == lastCommand || command.Length == 0) return;
+        lastCommand = command;
+        try
+        {
+            var parts = command.Split('|', 3);
+            switch (parts[1])
+            {
+                case "button": button = parts[2]; break;
+                case "consent": Set("consentDialog", true); break;
+                case "preferences": Set("requestedSettingsTab", "Preferences"); break;
+                case "disable-pc": checkbox = "Include PC details in local logs"; break;
+                case "checkbox": checkbox = parts[2]; break;
+                case "expand-report": expandReport = true; break;
+                case "save-visible-report": Call("SaveReportFile", Path.Combine(instance, "selected-options.zip"), false); break;
+                case "notice": Call("AddActivity", "project.saved", "Drawing saved.", true); break;
+                case "paper":
+                    Call("CancelPlacement");
+                    Set("theme", int.Parse(parts[2]));
+                    Call("Generate", KSA.Program.Editor!, false, null, false);
+                    break;
+                case "draft-view": Call("BeginViewDraft", null, 4); break;
+                case "cancel-placement": Call("CancelPlacement"); break;
+                case "check-live":
+                    CheckLiveDecision(parts[2]);
+                    break;
+                case "report": Call("OpenReport", new object?[] { null }); break;
+                case "warnings":
+                    EnterDiagnosticWarning(parts[2]);
+                    break;
+                case "recovery":
+                    var store = Field("incidents")!;
+                    var id = (Guid)store.GetType().GetMethod("Begin")!.Invoke(store, ["export"])!;
+                    var incident = ((Array)store.GetType().GetMethod("History")!.Invoke(store, null)!).Cast<object>()
+                        .Single(r => Equals(Get(r, "Id"), id));
+                    incident = Copy(incident, ("Outcome", "interrupted"), ("Stage", "Saving PNG"), ("LastCompletedStage", "PNG encoded"));
+                    store.GetType().GetProperty("PendingNotice")!.SetValue(store, incident);
+                    break;
+                case "picker":
+                    var picker = Mod.Assembly.GetType("Blueprint.LogoPicker")!;
+                    using (var process = System.Diagnostics.Process.GetCurrentProcess())
+                        Set("reportPicker", picker.GetMethod("ChooseReport")!.Invoke(null, [process.MainWindowHandle]));
+                    break;
+                case "inspect":
+                    var preview = Field("reportText") as string ?? "";
+                    File.WriteAllText(Path.Combine(instance, "diagnostic-qa-preview.txt"), preview);
+                    break;
+                case "checkzip":
+                    CheckReport(instance);
+                    break;
+                case "resume": diagnosticsReviewed = true; break;
+                case "exit": finished = true; KSA.Program.Instance.RequestExit(); break;
+                default: throw new InvalidOperationException("Unknown test command.");
+            }
+            File.WriteAllText(responsePath, command + " OK");
+        }
+        catch (Exception error) { File.WriteAllText(responsePath, command + " " + error); }
+    }
+
+    static void CheckLiveDecision(string state)
+    {
+        bool ran = false;
+        void Probe(bool automatic)
+        {
+            Action work = () =>
+            {
+                ran = true;
+                var policy = T("DrawingMemory").GetProperty("Current")!.GetValue(null)!;
+                if (!Equals(Get(policy, "AllowAutomaticMemoryWarning"), automatic && state == "resumed"))
+                    throw new Exception("Incorrect live memory approval for " + state);
+            };
+            Call("SubmitDrawing", "preview", work, work);
+        }
+        Call("DuringAutomaticDrawing", (Action)(() => Probe(true)));
+        if (ran == (state == "paused")) throw new Exception("Incorrect automatic redraw state: " + state);
+        Probe(false);
+    }
+
+    static void EnterDiagnosticWarning(string variant)
+    {
+        long additional = 1_428_206_448, headroom = 1_215_902_188;
+        var policyType = T("DrawingMemory");
+        var pressureType = T("Pressure");
+        var pressure = Activator.CreateInstance(pressureType, 1L, headroom + 1 + (128L << 20));
+        var policy = Activator.CreateInstance(policyType, "preview", -1L, -1L, false, null)!;
+        var decision = policyType.GetMethod("Evaluate")!.Invoke(policy, [variant == "interior" ? "capture-interior" : "preview",
+            additional, 0L, pressure]);
+        var refusal = (Exception)Activator.CreateInstance(T("MemoryRefusal"), decision, null)!;
+        Action action = () => throw refusal;
+        Action retry = () => Call("BeginFinalExport", false);
+        try
+        {
+            if (variant == "automatic") Set("automaticDrawing", true);
+            Call("SubmitDrawing", "diagnostics acceptance", retry, action);
+        }
+        finally { Set("automaticDrawing", false); }
+    }
+
     static void Count(int count)
     {
         if (Views.Length != count)
@@ -88,10 +560,20 @@ static class DrawingAcceptance
     {
         if (finished)
             return;
+        if (!diagnosticsReviewed && Environment.GetEnvironmentVariable("BLUEPRINT_DIAGNOSTICS_QA") == "1" && phase == 9 && Field("pendingScan") == null && Field("renderTask") == null)
+        {
+            DiagnosticScreens(instance);
+            return;
+        }
         try
         {
             if (++frames > 18000)
                 throw new Exception("Timed out in phase " + phase + ": " + Field("status"));
+            if (phase == 0 && index == 0 && largeFixture != null &&
+                Environment.GetEnvironmentVariable("BLUEPRINT_LARGE_CRAFT_ONLY") == "1")
+                phase = 30;
+            if (detailStage != 0) { PlacementStability(instance); return; }
+            if (phase >= 30) { LargeCraft(instance); return; }
             if (phase == 0)
             {
                 if (index == 0)
@@ -100,18 +582,11 @@ static class DrawingAcceptance
                     var prefix = typeof(DrawingAcceptance).GetMethod(nameof(IgnorePhysicalHover), BindingFlags.NonPublic | BindingFlags.Static)!;
                     new HarmonyLib.Harmony("blueprint.acceptance").Patch(ghost, prefix: new HarmonyLib.HarmonyMethod(prefix));
                 }
-                using var reader = File.OpenText(Path.Combine(instance, "Vehicles", crafts[index], "vehicle.xml"));
-                var data = (VehicleSaveData)VehicleSaves.VehicleSerializer.Deserialize(reader)!;
-                data.OnDataLoad(KSA.Mod.Empty);
-                var parts = PartTree.Deserialize(new PartTreeData { Root = data.RootPartInstance!, SequenceEnvironments = data.SequenceEnvironments, FuelLinks = data.FuelLinks });
-                if (KSA.Program.Editor != null)
-                    KSA.Program.Editor.LaunchNewVehicle = false;
-                KSA.Program.Editor?.Dispose();
-                KSA.Program.Editor = new VehicleEditor(null, true);
-                KSA.Program.EditorFlag = true;
-                Universe.SetSimulationSpeed(0);
-                KSA.Program.Editor.EditingSpace.Id = crafts[index];
-                KSA.Program.Editor.LoadVehicle(parts);
+                // Stock craft must come from the inspected game build. Disposable
+                // profiles may retain saves from a game with different connections.
+                string vehicles = crafts[index] == "Lander_1" ? Path.Combine(instance, "Vehicles") :
+                    Path.Combine(Path.GetDirectoryName(typeof(PartTree).Assembly.Location)!, "Content", "Core", "defaultvehicles");
+                LoadVehicle(vehicles, crafts[index]);
                 Set("partsTable", false);
                 Set("flagTable", false);
                 Set("zones", true);
@@ -121,7 +596,7 @@ static class DrawingAcceptance
                 phase = 1;
                 frames = 0;
             }
-            else if (phase == 1 && frames > 90 && Field("renderTask") == null)
+            else if (phase == 1 && frames > 90 && Field("pendingScan") == null && Field("renderTask") == null)
             {
                 if (!startedBlank)
                 {
@@ -138,15 +613,24 @@ static class DrawingAcceptance
                 Count(0);
                 native = State();
                 ratio = 0;
+                if (index == 0 && Environment.GetEnvironmentVariable("BLUEPRINT_SCAN_SCREENSHOT") == "1")
+                {
+                    var poll = Mod.GetMethod("PollScan", BindingFlags.NonPublic | BindingFlags.Static)!;
+                    var advance = typeof(DrawingAcceptance).GetMethod(nameof(AdvanceScan), BindingFlags.NonPublic | BindingFlags.Static)!;
+                    new HarmonyLib.Harmony("blueprint.acceptance").Patch(poll, prefix: new HarmonyLib.HarmonyMethod(advance));
+                    scanResumeAt = Environment.TickCount64 + 45000;
+                    File.WriteAllText(Path.Combine(instance, "scan-screenshot-ready.txt"), DateTime.UtcNow.ToString("O"));
+                }
                 Call("BeginViewDraft", null, 2);
                 phase = 2;
             }
             else if (phase == 2)
             {
-                if (Field("renderTask") != null)
+                if (Field("pendingScan") != null || Field("renderTask") != null)
                     return;
                 if (ratio == 0)
                 {
+                    if (Field("ghostTask") != null) return;
                     if (Field("viewDraft") == null)
                         throw new Exception("Initial capture did not start placement: " + Field("status"));
                     ratio = (float)Field("draftRatio")! * 3;
@@ -157,7 +641,7 @@ static class DrawingAcceptance
                 if (Commit(.28f, .48f))
                     phase = 3;
             }
-            else if (Field("renderTask") == null && phase >= 3)
+            else if (Field("pendingScan") == null && Field("renderTask") == null && phase >= 3)
             {
                 if (State() != native)
                     throw new Exception("Placement changed native craft geometry");
@@ -273,9 +757,9 @@ static class DrawingAcceptance
                         image
                     });
                     Set("pageOrientation", 3);
-                    Set("desktopPreset", 0);
-                    Set("customWidth", 1920);
-                    Set("customHeight", 1080);
+                    Set("desktopPreset", index == 0 ? 2 : 0);
+                    Set("customWidth", index == 0 ? 3840 : 1920);
+                    Set("customHeight", index == 0 ? 2160 : 1080);
                     Call("Generate", KSA.Program.Editor!, false, null, false);
                     phase = 18;
                 }
@@ -293,13 +777,15 @@ static class DrawingAcceptance
                     if (!status.StartsWith("Saved: "))
                         throw new Exception("Desktop save: " + status);
                     var bytes = File.ReadAllBytes(status[7..]);
-                    if (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16)) != 1920 || System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20)) != 1080)
+                    var width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16));
+                    var height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20));
+                    if (width != (index == 0 ? 3840 : 1920) || height != (index == 0 ? 2160 : 1080))
                         throw new Exception("Desktop output pixels");
                     evidence.Add(new
                     {
                         craft = crafts[index],
                         desktopRepage = true,
-                        desktopPixels = "1920x1080",
+                        desktopPixels = $"{width}x{height}",
                         path = status[7..]
                     });
                     frames = 0;
@@ -371,10 +857,10 @@ static class DrawingAcceptance
                     frames = 0;
                     if (index == crafts.Length)
                     {
-                        finished = true;
-                        File.WriteAllText(Path.Combine(instance, "drawing-acceptance.json"), JsonSerializer.Serialize(evidence, new JsonSerializerOptions { WriteIndented = true }));
-                        if (Environment.GetEnvironmentVariable("BLUEPRINT_ACCEPTANCE_HOLD") != "1")
-                            KSA.Program.Instance.RequestExit();
+                        CheckReport(instance);
+                        WriteEvidence(instance);
+                        if (largeFixture != null) phase = 30;
+                        else Finish();
                     }
                 }
             }

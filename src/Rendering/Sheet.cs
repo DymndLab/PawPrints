@@ -11,7 +11,6 @@ sealed record PrintOptions(int View = 0, int Theme = 0, bool Grid = true, bool A
     internal int DrawingAngle => ProjectionAngle ?? Drawing?.Views.FirstOrDefault(v => v.Parent != null && (v.RollDirection >= 0 || v.Alignment != 0))?.ProjectionAngle ?? 3;
 
     // Set only on the detached final render. Editable projects store Normal options.
-    internal bool Detailed { get; init; }
     public PageSize Page => Orientation == 3 ? PageSize.Workspace(CustomWidth, CustomHeight) : PageSize.From(Orientation, Aspect);
     public PageSize OutputPage => Orientation == 3 ? PageSize.Custom(CustomWidth, CustomHeight) : Page;
 }
@@ -118,7 +117,7 @@ sealed partial class BlueprintRenderer
     {
         progress("Drawing view");
         Rasterize();
-        PrepareStructure(capture.Detailed ? 12 : 22);
+        PrepareStructure(22);
         PreservePanelCorners();
         PrepareHatching();
         var ink = new byte[W * H];
@@ -139,7 +138,7 @@ sealed partial class BlueprintRenderer
         Rasterize();
         cancellation.ThrowIfCancellationRequested();
         progress("Tracing panel edges");
-        PrepareStructure(capture.Detailed ? 12 : 22);
+        PrepareStructure(22);
         PreservePanelCorners();
         cancellation.ThrowIfCancellationRequested();
         progress("Drawing crosshatching");
@@ -167,6 +166,7 @@ sealed partial class BlueprintRenderer
 sealed class Canvas
 {
     readonly int width, height;
+    readonly int originX, originY, stride, rows;
     readonly Vector3 ink;
     public readonly byte[] Pixels;
     public readonly List<TextRun> Runs = [];
@@ -187,17 +187,26 @@ sealed class Canvas
     {
         this.width = width;
         this.height = height;
+        stride = width;
+        rows = height;
         this.ink = ink;
         Pixels = new byte[width * height * 3];
+        PaintPaper(Pixels, width, height, paper, ink, options, 0, 0, width, height);
+    }
+
+    internal static void PaintPaper(byte[] pixels, int width, int height, Vector3 paper, Vector3 ink, PrintOptions options,
+        int left, int top, int right, int bottom, int originX = 0, int originY = 0, int stride = 0)
+    {
+        if (stride == 0) stride = width;
         var zones = SheetZones.Count(options);
         var gx = SheetZones.GridAxis(width, zones.Columns);
         var gy = SheetZones.GridAxis(height, zones.Rows);
         float wear = options.Archive ? MathF.Pow(Math.Clamp(options.WearLevel, 0, 5) / 5f, 1.7f) : 0;
         var texture = wear > 0 ? new PaperWear(width, height, wear, paper, options.TitleBlock?.Title) : null;
-        for (int y = 0; y < height; y++)
+        for (int y = top; y < bottom; y++)
         {
             var wearRow = texture?.AtRow(y);
-            for (int x = 0; x < width; x++)
+            for (int x = left; x < right; x++)
             {
                 uint noise = unchecked((uint)(x * 374761393 + y * 668265263));
                 noise = (noise ^ (noise >> 13)) * 1274126177;
@@ -214,20 +223,24 @@ sealed class Canvas
                         rule = .16f;
                 }
                 color = Vector3.Lerp(color, ink, rule);
-                int q = (y * width + x) * 3;
-                Pixels[q] = (byte)Math.Clamp(color.X, 0, 255);
-                Pixels[q + 1] = (byte)Math.Clamp(color.Y, 0, 255);
-                Pixels[q + 2] = (byte)Math.Clamp(color.Z, 0, 255);
+                int q = ((y - originY) * stride + x - originX) * 3;
+                pixels[q] = (byte)Math.Clamp(color.X, 0, 255);
+                pixels[q + 1] = (byte)Math.Clamp(color.Y, 0, 255);
+                pixels[q + 2] = (byte)Math.Clamp(color.Z, 0, 255);
             }
         }
     }
 
-    public Canvas(byte[] pixels, int width, int height, Vector3 ink)
+    public Canvas(byte[] pixels, int width, int height, Vector3 ink, int originX = 0, int originY = 0, int? cropWidth = null)
     {
         this.width = width;
         this.height = height;
         this.ink = ink;
         Pixels = pixels;
+        this.originX = originX;
+        this.originY = originY;
+        stride = cropWidth ?? width;
+        rows = pixels.Length / 3 / stride;
     }
 
     public void Ink(int x, int y, float alpha)
@@ -238,7 +251,8 @@ sealed class Canvas
         if (x < 0 || y < 0 || x >= width || y >= height || alpha <= 0)
             return;
         if (!tracingLine) HitShape?.Pixel(x, y);
-        int q = (y * width + x) * 3;
+        if (x < originX || y < originY || x - originX >= stride || y - originY >= rows) return;
+        int q = ((y - originY) * stride + x - originX) * 3;
         var mixed = Vector3.Lerp(new(Pixels[q], Pixels[q + 1], Pixels[q + 2]), color, Math.Clamp(alpha, 0, 1));
         Pixels[q] = (byte)mixed.X;
         Pixels[q + 1] = (byte)mixed.Y;
@@ -299,7 +313,7 @@ static class PrintFiles
             Blueprint.Storage.ExportPreferences.RequireExistingFolder(folder);
         else
             Directory.CreateDirectory(folder);
-        var png = FinalPng.Prepare(sheet, null, false, CompanyTitleBlock.LocalDate(), RenderMemory.Retained(sheet), default);
+        var png = FinalPng.Prepare(sheet, CompanyTitleBlock.LocalDate(), RenderMemory.Retained(sheet), default);
         using var pending = png.Stage(folder, sheet.Title, default);
         return pending.Publish();
     }

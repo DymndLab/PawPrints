@@ -3,6 +3,17 @@ using System.Numerics;
 
 static class GroupChecks
 {
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static WeakReference[] AnalyzeDisposableSource(PoseSource template)
+    {
+        var capture = template.Assembly.Geometry with { };
+        var source = template with { Assembly = template.Assembly with { Geometry = capture } };
+        var exterior = PartPoses.Exterior(source, source.Assembly);
+        var measurements = CaptureMeasurements.For(exterior);
+        measurements.Project(exterior, Vector3.UnitX, Vector3.UnitZ);
+        return [new(source), new(exterior), new(measurements)];
+    }
+
     public static void Run(Action<bool, string> check)
     {
         var options = new PrintOptions(FreeLayout: true);
@@ -85,6 +96,57 @@ static class GroupChecks
             ReferenceEquals(pair.First.MeshOwners, pair.Second.MeshOwners)),
             "A position-only move reuses all view ink and pick masks and performs zero rasterizations");
         var coldMove = RenderEdit(translated, null);
+        PreparedView? prepared = null;
+        PlacementPreviews.View(source, layout.Views[0], ratio, small, [], default, prepared: p => prepared = p);
+        var previewTile = prepared ?? throw new InvalidOperationException("Missing free-layout placement tile.");
+        Sheet CommitPreview(PoseSource snapshot, DrawingPlacement placement) =>
+            PosePainting.RenderMain(snapshot, "Overlap", small with { Drawing = placement }, [], [], default,
+                composeAnnotations: false, preparedView: previewTile);
+        var fromPreview = CommitPreview(source, translated);
+        var adopted = fromPreview.MainInk![0];
+        check(ReferenceEquals(adopted.Pixels, previewTile.Tile.Ink) &&
+            ReferenceEquals(adopted.MeshOwners, previewTile.Tile.MeshOwners) &&
+            fromPreview.Rgb.AsSpan().SequenceEqual(coldMove.Rgb) &&
+            fromPreview.Scene!.Owners.AsSpan().SequenceEqual(coldMove.Scene!.Owners),
+            "Placing a preview at a new position adopts its ink and picking data and matches the fresh sheet");
+        var axes = SheetLayout.Basis(4);
+        var measurement = CaptureMeasurements.For(geometry);
+        var offsets = geometry.Meshes.SelectMany(m => m.WorldVertices()).ToArray();
+        var dots = offsets.Select(p => Vector3.Dot(p, axes.Right)).ToArray();
+        var expectedHalf = offsets.Max(p => Math.Abs(Vector3.Dot(p - measurement.Center, axes.Right)));
+        var measured = measurement.Project(geometry, axes.Right, axes.Up);
+        for (int degrees = 1; degrees <= 40; degrees++)
+        {
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, degrees * MathF.PI / 180f);
+            measurement.Project(geometry, Vector3.Transform(axes.Right, turn), Vector3.Transform(axes.Up, turn));
+        }
+        check(measurement.Project(geometry, axes.Right, axes.Up) == measured,
+            "After bounded projection eviction the original axes reproduce their cold extents");
+        var retryCapture = geometry with { };
+        bool cancelled = false;
+        try { CaptureMeasurements.For(retryCapture, new CancellationToken(true)); }
+        catch (OperationCanceledException) { cancelled = true; }
+        check(cancelled && CaptureMeasurements.For(retryCapture).Project(retryCapture, axes.Right, axes.Up) == measured,
+            "A canceled bounds computation leaves the snapshot available for retry");
+        var released = Enumerable.Range(0, 8).SelectMany(_ => AnalyzeDisposableSource(source)).ToArray();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        check(released.All(reference => !reference.IsAlive),
+            "Replacing eight captures releases each discarded source, exterior and projection cache");
+        check(measured.Span.X == dots.Max() - dots.Min() && measured.Half.X == expectedHalf &&
+            !ReferenceEquals(measurement, CaptureMeasurements.For(geometry with { })),
+            "Projection measurements preserve raw spans, centered extents and fresh snapshot identity");
+        var baseOnly = PosePainting.RenderMain(source, "Overlap", small with { Drawing = translated }, [], [], default,
+            composeAnnotations: false, deferPreview: true);
+        check(baseOnly.PreviewRgba.Length == 0 && baseOnly.Rgb.AsSpan().SequenceEqual(coldMove.Rgb) &&
+            AnnotationPainting.Compose(baseOnly, [], default).PreviewRgba.Length == baseOnly.Rgb.Length / 3 * 4,
+            "Deferred base skips its RGBA buffer and the final displayable sheet owns a full preview");
+        var differentlyScaled = ProjectionGroups.SetRatio(translated, 100, ratio * 1.25f);
+        check(!ReferenceEquals(CommitPreview(source, differentlyScaled).MainInk![0].Pixels, adopted.Pixels) &&
+            !ReferenceEquals(CommitPreview(source with { }, translated).MainInk![0].Pixels, adopted.Pixels) &&
+            !ReferenceEquals(fromPreview.MainInk[1].Pixels, adopted.Pixels),
+            "A changed scale, new craft snapshot or different view ID cannot adopt stale preview pixels");
         var fastScene = fastMove.Scene!;
         var coldScene = coldMove.Scene!;
         var movedRegion = fastScene.Views[0];

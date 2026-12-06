@@ -7,6 +7,9 @@ public sealed partial class BlueprintMod
 {
     static void CloseExport()
     {
+        CancelScan("cancelled");
+        CancelMemoryQuestion("cancelled");
+        CloseDiagnosticDialogs();
         ClearSetupGesture();
         ReleaseSetupSketch();
         ReleaseSetupPaper();
@@ -26,6 +29,8 @@ public sealed partial class BlueprintMod
         viewSizeDialog = false;
         exportSetupOpen = false;
         projectsToOpen = null;
+        drawingNeedingVehicle = null;
+        loadingDrawingTree = null;
         CancelPlacement();
     }
 
@@ -85,10 +90,10 @@ public sealed partial class BlueprintMod
         Next(actions[3]);
         if (PrintUiStyle.ReturnToVehicleButton(textDraft != null || pendingLabel != null || flagnotePlacement != null || GhostActive || DetailGesture))
             CloseExport();
-        if (renderTask != null && !composingLabels)
+        if (pendingScan != null || renderTask != null && !composingLabels)
         {
             Next("Cancel render");
-            if (ImGui.Button("Cancel render")) cancellation?.Cancel();
+            if (ImGui.Button("Cancel render")) CancelCurrentRender();
         }
         if (saveTask != null)
         {

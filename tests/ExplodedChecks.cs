@@ -318,6 +318,13 @@ static class ExplodedChecks
         };
         original.Scene!.MeshNodes = assembly.MeshNodes;
         var initial = ExplodedPainting.Compose(original, original, [detail], [], default, true);
+        var completedDraft = ExplodedGeometry.Render(source, detail, default, options);
+        var adoptedDetail = ExplodedPainting.Compose(original, original, [completedDraft.Definition], [], default, true,
+            placement: completedDraft);
+        check(ReferenceEquals(adoptedDetail.Scene!.Details[0].Pixels, completedDraft.Pixels) &&
+            adoptedDetail.Rgb.AsSpan().SequenceEqual(initial.Rgb) &&
+            adoptedDetail.Scene.Owners.AsSpan().SequenceEqual(initial.Scene!.Owners),
+            "New exploded placement adopts draft ink and ownership and matches the cold composed print");
         // A distinctive background pixel in the unused frame margin must survive.
         int marginPixel = ((int)detail.Bounds.Y + 2) * original.PixelWidth + (int)detail.Bounds.X + 2;
         int rgbIndex = marginPixel * 3;

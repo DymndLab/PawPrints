@@ -15,6 +15,7 @@ var suites = new Dictionary<string, Action>
     ["archival-wear"] = () => ArchivalWearChecks.Run(Check),
     ["foundation"] = () => FoundationChecks.Run(Check),
     ["startup"] = () => StartupChecks.Run(Check, output),
+    ["drawing-memory"] = () => DrawingMemoryChecks.Run(Check),
     ["capture-stats"] = () => CaptureStatsChecks.Run(Check),
     ["curvature"] = () => CurvatureChecks.Run(Check),
     ["part-support"] = () => PartSupportChecks.Run(Check, output),
@@ -55,6 +56,8 @@ else if (args.Length == 2 && args[0] == "--portable-rendering")
     ProfileStorageChecks.Run();
 }
 #endif
+else if (args.Length == 2 && args[0] == "--orphan-drawing")
+    DrawingMemoryChecks.Orphan(args[1]);
 else if (args.Length == 1 && args[0] == "--wear-review")
     WearReview.Write(output);
 else if (args.Length == 2 && args[0] == "--fixtures")

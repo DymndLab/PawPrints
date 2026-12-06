@@ -7,6 +7,14 @@ static class PrintScale
     // PNG pHYs expresses integer pixels per metre. KSA assembly coordinates are metres.
     public const int PixelsPerMetre = 11811;
 
+    // Round the larger number in the printed ratio, including magnifications such as 12:1.
+    public static float RoundedRatio(float ratio, int step)
+    {
+        float magnitude = ratio < 1 ? 1 / ratio : ratio;
+        float rounded = Math.Max(step, MathF.Round(magnitude / step, MidpointRounding.AwayFromZero) * step);
+        return ratio < 1 ? 1 / rounded : rounded;
+    }
+
     public static int Density(PrintOptions options)
     {
         // Fit the PNG uniformly inside 8 x 11 inch paper (rotated for landscape).
@@ -38,14 +46,14 @@ static class PrintScale
         return denominator >= 1 ? "1:" + Number(denominator) : Number(1 / denominator) + ":1";
     }
 
-    public static string Summary(IEnumerable<ViewRegion> views, PrintOptions? options = null)
+    public static ViewRegion[] TitleScaleViews(IEnumerable<ViewRegion> views, PrintOptions? options)
     {
         var main = views.Where(v => v.Id < 1000).ToArray();
         if (main.Length == 0 || main.Any(v => v.Frame == null))
-            return "NOT TO SCALE";
+            return [];
         var scales = main.ToDictionary(v => v.Id, v => Ratio(v.Frame, options));
         if (scales.Values.Distinct().Count() == 1)
-            return scales.Values.First();
+            return main;
         if (options is { FreeLayout: true, Drawing: { } drawing })
         {
             // When several groups use different scales, use the largest linked
@@ -55,9 +63,20 @@ static class PrintScale
                 .Where(group => group.Count() > 1 && group.Any(v => v.Id == group.Key))
                 .OrderByDescending(group => group.Count()).FirstOrDefault();
             if (primary != null && primary.Select(v => scales[v.Id]).Distinct().Count() == 1)
-                return scales[primary.Key];
+            {
+                var members = primary.Select(v => v.Id).ToHashSet();
+                return main.Where(v => members.Contains(v.Id)).ToArray();
+            }
         }
-        return "";
+        return [];
+    }
+
+    public static string Summary(IEnumerable<ViewRegion> views, PrintOptions? options = null)
+    {
+        var main = views.Where(v => v.Id < 1000).ToArray();
+        if (main.Length == 0 || main.Any(v => v.Frame == null)) return "NOT TO SCALE";
+        var represented = TitleScaleViews(main, options);
+        return represented.Length == 0 ? "" : Ratio(represented[0].Frame, options);
     }
 
     public static string? PrintedTitleScale(IEnumerable<ViewRegion> views, PrintOptions options) =>

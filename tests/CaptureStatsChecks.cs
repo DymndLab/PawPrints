@@ -29,7 +29,7 @@ static class CaptureStatsChecks
         try { heavy.RequireBudget(false); }
         catch (InvalidOperationException error)
         {
-            check(error.Message.Contains("Copying") && error.Message.Contains("192 MiB") && error.Message.Contains("craft file") && error.Message.Contains("PawPrints log"), "Geometry failure names the capture step and memory limit");
+            check(error.Message.Contains("Copying") && error.Message.Contains("192 MiB"), "Geometry failure names the capture step and memory limit");
         }
         check(heavy.Failure == "geometry-source-bytes", "Unlimited meshes still honor the source budget");
         limited.Log(TimeSpan.Zero);
@@ -95,7 +95,7 @@ static class CaptureStatsChecks
                 Vector3.TransformNormal(expected, pose)) < .000001f && ReferenceEquals(source, posed.Instance.Source),
             "Detached poses preserve the shared buffers and rotate the authored normals");
 
-        check(RenderMemory.PeakOverBudget(1L << 30, 2L << 30) is { Limit: 2L << 30 },
+        check(DrawingMemory.Current.Evaluate("test", 1L << 30, 2L << 30, default).Kind == AdmissionKind.Headroom,
             "Peak admission includes the previous accepted drawing");
         try { RenderMemory.RasterPixels(int.MaxValue, int.MaxValue); rejected = false; }
         catch (InvalidOperationException) { rejected = true; }
@@ -111,9 +111,9 @@ static class CaptureStatsChecks
             distributed.EstimatedPeakBytes >= distributed.CandidatePixelBytes + distributed.RetainedBytes + RenderMemory.GeometryLimit,
             "Distributed station geometry reserves a classification phase and the retained drawing without summing mutually exclusive per-face work");
         distributed.RetainedBytes = 2L * 1024 * 1024 * 1024;
-        try { distributed.RequireBudget(false); rejected = false; }
-        catch (InvalidOperationException) { rejected = distributed.Failure == "combined-memory"; }
-        check(rejected, "A large station cannot replace an accepted drawing when the combined peak is over budget");
+        try { new DrawingMemory("station", Observe: () => default).Run(() => { distributed.RequireBudget(false); return true; }); rejected = false; }
+        catch (InvalidOperationException) { rejected = distributed.Failure == "unknown-headroom"; }
+        check(rejected, "Large station asks before allocating when system memory is unknown");
 
         var largeHull = new Mesh("hull", [[0, 0, 0], [100, 0, 0], [0, 100, 0]], new int[3_000_000], [], [], [], "structure", null, null);
         var smallPanel = new Mesh("panel", [[0, 0, 0], [.1, 0, 0], [0, .1, 0]], [0, 1, 2], [], [], [], "solar", null, null)

@@ -19,12 +19,15 @@ sealed class DrawingProjectStore(ProfileStorage profile)
         return Path.Combine(Folder, name);
     }
 
-    public DrawingProject Read(string name)
+    public DrawingProject Read(string name) => Read(name, out _);
+
+    public DrawingProject Read(string name, out string digest)
     {
         using var file = File.OpenRead(PathFor(name));
         DrawingProjectCodec.RequireSize(file.Length);
         var bytes = new byte[(int)file.Length];
         file.ReadExactly(bytes);
+        digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         return DrawingProjectCodec.Read(bytes);
     }
 

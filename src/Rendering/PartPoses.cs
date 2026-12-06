@@ -93,13 +93,22 @@ static class PartPoses
         };
     }
 
-    public static Capture Exterior(PoseSource source, AssemblyCapture assembly) => new(assembly.Geometry.Meshes.Take(source.ExteriorCount).ToArray());
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PoseSource, Capture> exterior = new();
+    internal static Capture? CachedExterior(PoseSource source) => exterior.TryGetValue(source, out var capture) ? capture : null;
+
+    public static Capture Exterior(PoseSource source, AssemblyCapture assembly) =>
+        ReferenceEquals(source.Assembly, assembly)
+            ? exterior.GetValue(source, s => Slice(s.Assembly, s.ExteriorCount))
+            : Slice(assembly, source.ExteriorCount);
+
+    static Capture Slice(AssemblyCapture assembly, int count) => count == assembly.Geometry.Meshes.Length
+        ? assembly.Geometry : new(assembly.Geometry.Meshes.Take(count).ToArray());
 }
 
 static class PosePainting
 {
 
-    public static Sheet RenderMain(PoseSource source, string title, PrintOptions options, string[] warnings, PartPose[] poses, CancellationToken token, bool composeAnnotations = true, Sheet? previous = null)
+    public static Sheet RenderMain(PoseSource source, string title, PrintOptions options, string[] warnings, PartPose[] poses, CancellationToken token, bool composeAnnotations = true, Sheet? previous = null, PreparedView? preparedView = null, bool deferPreview = false)
     {
         var unposed = PartPoses.Exterior(source, source.Assembly);
         Dictionary<int, Capture>? captures = null;
@@ -116,7 +125,9 @@ static class PosePainting
         // go through the ordinary render path.
         var reusable = options.FreeLayout && previous is { Options.FreeLayout: true, Scene: { } old } &&
             ReferenceEquals(previous.PoseSource, source) && old.Poses.SequenceEqual(poses) ? previous : null;
-        var result = SheetLayout.Render(unposed, source.Maps, title, source.Parts, options, warnings, token, _ => { }, captures, fit, composeAnnotations, reusable);
+        if (poses.Length != 0 || !ReferenceEquals(preparedView?.Source, source) || !options.FreeLayout)
+            preparedView = null;
+        var result = SheetLayout.Render(unposed, source.Maps, title, source.Parts, options, warnings, token, _ => { }, captures, fit, composeAnnotations, reusable, preparedView, deferPreview);
         result.Scene!.MeshNodes = source.Assembly.MeshNodes;
         return result with
         {

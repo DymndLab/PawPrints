@@ -6,6 +6,7 @@ static class BlankDrawing
     {
         var options = appearance with { FreeLayout = true, Drawing = new(100, []), PartsTable = false, FlagTable = false };
         token.ThrowIfCancellationRequested();
+        RenderMemory.RequirePage("blank drawing", options.Page);
         var colors = SheetLayout.Colors(options.Theme);
         var canvas = new Canvas(options.Page.Width, options.Page.Height, colors.Paper, colors.Ink, options);
         PageLayout.Decorate(canvas, title, options);

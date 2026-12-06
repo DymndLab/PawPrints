@@ -115,10 +115,13 @@ static class StartupChecks
         check(captured.Scene!.Views.Length == 0 && captured.PoseSource != null, "On-demand capture retains an empty sheet until placement");
         float ratio = DrawingPlacements.SuggestRatio(geometry, 4, captured.Options);
         var view = new DrawingView(100, 4, .4f, .4f);
-        var ghost = PlacementPreviews.View(source, view, ratio, captured.Options, [], default);
-        check(Enumerable.Range(0, ghost.Rgba.Length / 4).Any(i => ghost.Rgba[i*4+3] > 0 &&
-            ghost.Rgba[i*4] == 255 && ghost.Rgba[i*4+1] == 221 && ghost.Rgba[i*4+2] == 68),
-            "Direct placement preview has yellow linework");
+        foreach (int theme in new[] { 0, 1, 2, 3 })
+        {
+            var ghost = PlacementPreviews.View(source, view, ratio, captured.Options with { Theme = theme }, [], default);
+            byte[] ink = theme is 1 or 2 ? [20, 93, 181] : [255, 221, 68];
+            check(Enumerable.Range(0, ghost.Rgba.Length / 4).Any(i => ghost.Rgba[i * 4 + 3] > 0 &&
+                ghost.Rgba.AsSpan(i * 4, 3).SequenceEqual(ink)), $"View placement linework matches paper theme {theme}");
+        }
         var placed = PrintGeneration.Render(source, geometry, "Fixture", captured.Options with { Drawing = new(ratio,[view]) }, [], captured, false, default);
         var document = new AnnotationDocument(captured.Scene);
         var accepted = DrawingAcceptance.Prepare(placed with { RegeneratedBase = null }, document, true, false);
@@ -282,12 +285,20 @@ static class StartupChecks
             StarterDrawings.All[1].Template, true, default);
         var orthographicScale = PrintScale.Ratio(mixed.Scene!.Views.First(v => v.Name.Equals("Front", StringComparison.OrdinalIgnoreCase)).Frame, mixed.Options);
         var isoScale = PrintScale.Ratio(mixed.Scene.Views.Single(v => v.Name.Equals("Isometric", StringComparison.OrdinalIgnoreCase)).Frame, mixed.Options);
+        check(PrintScale.RoundedRatio(100.69f, 1) == 101 && PrintScale.RoundedRatio(100.69f, 5) == 100 &&
+            PrintScale.RoundedRatio(100.69f, 10) == 100 && PrintScale.RoundedRatio(105, 10) == 110 &&
+            PrintScale.RoundedRatio(1f / 12, 5) == .1f, "Scale rounding handles whole numbers, fives, tens, ties and magnified views");
         check(isoScale != orthographicScale && PrintScale.PrintedTitleScale(mixed.Scene.Views, mixed.Options) == orthographicScale &&
             PrintScale.PrintedTitleScale(mixed.Scene.Views, mixed.Options with { TitleBlockVisible = false }) == null &&
             PrintScale.PrintedTitleScale(mixed.Scene.Views, mixed.Options with { TitleBlock = new(Scale: "1:999") }) == "1:999",
             "Mixed scales use the linked orthographic ratio in the visible title, with hidden and custom titles respected");
         var titleCanvas = new Canvas(new byte[checked(mixed.PixelWidth * mixed.PixelHeight * 3)], mixed.PixelWidth, mixed.PixelHeight, new(0));
         CompanyTitleBlock.DrawCompact(titleCanvas, mixed.Title, mixed.Options, calculatedScale: orthographicScale);
+        var scaleRun = titleCanvas.Runs.Single(r => r.Text.StartsWith("SCALE"));
+        check(CompanyTitleBlock.ScaleLabelBounds(mixed.Options).Contains(new(scaleRun.X + 2, scaleRun.Y + 2)) &&
+            PrintScale.TitleScaleViews(mixed.Scene.Views, mixed.Options).All(v => v.Name != "Isometric") &&
+            whole.Scene!.Details.Single().ScaleLabelBounds is { Width: > 0 },
+            "Printed scale controls align with the title and exploded captions and identify the represented group");
         check(titleCanvas.Runs.Single(r => r.Text.StartsWith("SCALE")).Y >
             titleCanvas.Runs.Single(r => r.Text == SheetLayout.ViewSummary(mixed.Options)).Y,
             "The title block renders the scale below its view list");

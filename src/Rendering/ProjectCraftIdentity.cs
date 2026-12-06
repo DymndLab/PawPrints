@@ -8,6 +8,7 @@ namespace Blueprint.Rendering;
 sealed record ProjectPartAddress(uint Part, string Template, string Key);
 sealed record ProjectLabelAddress(int LabelPart, uint Part, bool DetailOnly);
 sealed record ProjectVehicleIdentity(string Fingerprint, ProjectPartAddress[] Parts, ProjectLabelAddress[] Labels);
+sealed class DrawingVehicleMismatch(string message) : InvalidOperationException(message);
 
 // Restart binding uses the assembly's structure and transforms. Native runtime
 // and save traversal IDs are deliberately excluded from the fingerprint.
@@ -165,7 +166,7 @@ static class ProjectCraftIdentity
             foreach (var part in identity.Parts)
             {
                 if (!current.TryGetValue(part.Part, out var node) || node.TemplateId != part.Template)
-                    throw new InvalidOperationException("The edited vehicle is missing a part referenced by this drawing.");
+                    throw new DrawingVehicleMismatch("The edited vehicle is missing a part referenced by this drawing.");
                 mapped.Add(part.Part, node.Id);
             }
         }
@@ -173,7 +174,7 @@ static class ProjectCraftIdentity
         {
             var addresses = Address(assembly);
             if (addresses.Fingerprint != identity.Fingerprint)
-                throw new InvalidOperationException("The loaded vehicle differs from the saved assembly. Load the original vehicle to open this drawing.");
+                throw new DrawingVehicleMismatch("The loaded vehicle differs from the saved assembly.");
             var byAddress = addresses.Keys.ToLookup(p => p.Value, p => p.Key, StringComparer.Ordinal);
             var templates = assembly.Nodes.ToDictionary(n => n.Id, n => n.TemplateId);
             var claimed = new HashSet<uint>();

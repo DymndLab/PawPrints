@@ -68,7 +68,7 @@ function change(w, node, value) {
     );
     d.querySelector('nav button[data-section="0"]').click();
     const count = d.querySelectorAll(".task").length;
-    check(count === 251, "All 251 current checklist items are available");
+    check(count === 256, "All 256 current checklist items are available");
     d.getElementById("check-1.1").click();
     check(
         d.getElementById("total").textContent.startsWith("1 /"),

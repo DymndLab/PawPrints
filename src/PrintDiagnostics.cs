@@ -26,6 +26,7 @@ static class PrintDiagnostics
         {
             if (writer != null)
                 return;
+            file = null;
             try
             {
                 Directory.CreateDirectory(directory);
@@ -133,10 +134,44 @@ static class PrintDiagnostics
         catch { /* Diagnostics must never become a second failure. */ }
     }
 
+    public static bool HasOperationLog(Guid id)
+    {
+        if (CurrentPath is not { } current) return false;
+        string needle = " id=" + id.ToString("N") + " ";
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(Path.GetDirectoryName(current)!, "PawPrints_*.log")
+                .OrderByDescending(File.GetLastWriteTimeUtc).Take(6))
+            {
+                if (new FileInfo(path).Length > 530000) continue;
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(file);
+                while (reader.ReadLine() is { } line)
+                    if (line.Contains(" operation.") && line.Contains(needle, StringComparison.Ordinal)) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    public static Action<Exception>? Terminating { get; set; }
+    public static void BasicSegment()
+    {
+        lock (Gate)
+        {
+            if (file == null) return;
+            try { DisableWriter(); Open(Path.GetDirectoryName(file)!); }
+            catch { DisableWriter(); }
+        }
+    }
+
     static void OnUnhandled(object sender, UnhandledExceptionEventArgs args)
     {
         if (args.ExceptionObject is Exception error)
+        {
+            if (args.IsTerminating) Terminating?.Invoke(error);
             Error("unhandled-managed", error);
+        }
     }
 
     public static void Stop()

@@ -249,6 +249,8 @@ static class LeaderRouting
     }
 
 
+    static readonly float HorizontalLabelSlope = MathF.Tan(18 * MathF.PI / 180);
+
     public static Vector2 TextSocket(PartLabel label, Box box, Vector2 point)
     {
         if (label.Key != null)
@@ -259,6 +261,16 @@ static class LeaderRouting
             {
                 var direction = point - box.Center;
                 return box.Center + (direction.LengthSquared() > 0 ? Vector2.Normalize(direction) : Vector2.UnitX) * (box.Width / 2);
+            }
+            if (!label.FlagNote)
+            {
+                var offset = point - box.Center;
+                float side = offset.X < 0 ? box.X : box.Right;
+                if (MathF.Abs(offset.Y) <= MathF.Abs(offset.X) * HorizontalLabelSlope)
+                    return new(side, box.Center.Y);
+                // On the facing top or bottom edge keep the nearest corner or midpoint.
+                float x = MathF.Abs(offset.X) < box.Width / 4 ? box.Center.X : side;
+                return new(x, offset.Y < 0 ? box.Y : box.Bottom);
             }
         }
         Vector2[] sockets = label.Key == null

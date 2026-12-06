@@ -20,6 +20,14 @@ PawPrints **0.6.4** requires **Windows x64 or native Linux x86-64**, **KSA 2026.
 
 Python, Node, the .NET SDK and Blender are not required to play. Contributors building from source should use [DEVELOPMENT.md](https://github.com/DymndLab/PawPrints/blob/main/DEVELOPMENT.md).
 
+## Large designs and diagnostic reports in the local preview
+
+Choose the sheet size and views, then generate the drawing. Scanning reads the craft parts, shapes and materials needed by those views. If memory may run short, **Cancel** lets you save your work and **Continue Anyway** retries that operation. A firm geometry, texture or page limit identifies what needs to change.
+
+If memory may run short, choose **Keep paused** to continue editing this drawing with the existing preview. **Generate PawPrint** remains available. **Resume live updates** allows automatic redraws to proceed through low-memory warnings for the current KSA session. Manual generation and export still check memory. Restarting KSA restores the normal warnings.
+
+On the first workspace opening, choose whether to include PC details in local logs. Under **Preferences > Export diagnostics report**, choose the attachments and click **Save report**. The ZIP contains a text summary of recent drawing activity. Expand **Report details** to read it first. Craft names and part template IDs are selected by default. Recorded PC details are selected if PC logging is enabled. **Include craft file** selects the matching vehicle save when available. You can choose another saved craft or clear the checkbox. The attachment is its last saved vehicle.xml, including its design and part IDs. If a picker is unavailable on Linux, enter a new absolute report filename. After an interruption, the notice shows the last completed stage and local date and time. A forced close or power loss can produce the same record. A native stack requires a separate OS crash dump. Inspect dumps privately before sharing them.
+
 ## Export folder and preferences
 
 On first opening, choose where to save PNGs. PawPrints remembers the destination for that game profile. **Preferences > Change export folder...** changes it; **View exported drawings** opens it. Cancelling the folder prompt still allows editing. If the chosen folder becomes unavailable, saving displays a warning so you can choose another destination. Existing prints stay where they were saved.
@@ -28,7 +36,7 @@ Company logos must be PNG files; transparency and image proportions are preserve
 
 Company logos and title defaults are stored under `<active profile>/PawPrints/Logos`. Your drawn-by name, initials, company and selected logo carry across sessions in that profile. You can edit the approver name and initials for the current session.
 
-**Live preview updates** is off by default. When enabled in Preferences, menu changes update the drawing after a short pause or slider release. Otherwise, select **Generate PawPrint** to apply them. Placing and editing objects updates the drawing immediately. Generate PawPrint also recaptures the craft from the Vehicle Editor.
+**Live preview updates** is off by default. When enabled in Preferences, menu changes update the drawing after a short pause or slider release. Repeated redraws can use extra memory and slow the editor on large craft. Otherwise, select **Generate PawPrint** to apply them. Placing and editing objects updates the drawing immediately. Generate PawPrint also recaptures the craft from the Vehicle Editor.
 
 ## Arrange a new drawing
 
@@ -40,7 +48,7 @@ On **New drawing**, set the sheet, choose **Paper & Wear**, and fill in **Drafte
 
 Use **Save Drawing** to keep a `.pawprint` in the active profile's `PawPrints/Drawings` folder. To resume after a restart, load the matching vehicle and choose **Open Drawing**. A changed or ambiguous assembly can prevent reopening. In an open drawing, refresh after a craft edit and resolve missing exploded roots before exporting.
 
-Choose **Save PNG** to export the current sheet. At 3840 x 2160 or 2160 x 3840, **Preferences > Detailed export** enables finer final linework. The preference starts off and is remembered across size changes. **Preview final PNG** shows the export pixels and encoded size. Set a PNG size target to review a smaller copy when the original exceeds it. The original remains available at its selected dimensions.
+Choose **Save PNG** to export the current sheet. Landscape and portrait 4K both use the linework on your sheet. **Preview final PNG** shows the export pixels and encoded size. Set a PNG size target to review a smaller copy when the original exceeds it. The original remains available at its selected dimensions.
 
 ## Limitations
 
@@ -51,4 +59,4 @@ Choose **Save PNG** to export the current sheet. At 3840 x 2160 or 2160 x 3840, 
 
 PawPrints requires a loaded craft. An empty editor shows **No vehicle loaded** when hovering its menu entry.
 
-The local diagnostic log is `<active profile>/logs/PawPrints_DD-MM_HH-MM-SS.log`. Each line has a UTC timestamp. Capture entries include the editor craft name, a capture number for that session, and the active mesh limit. The log also records changes to the mesh-limit preference and when a capture continues beyond 100,000 primitives. It records recent actions, capture geometry counts and part template IDs, and error stacks without typed drawing text. Include reproduction steps and the exact PawPrints, KSA and StarMap versions when [reporting a bug](https://github.com/DymndLab/PawPrints/issues). Review [security and local data](https://github.com/DymndLab/PawPrints/blob/main/SECURITY.md) before sharing game logs or crash dumps.
+The local diagnostic log is `<active profile>/logs/PawPrints_DD-MM_HH-MM-SS.log`. Each line has a UTC timestamp. Capture entries include the editor craft name, a capture number for that session, and the active mesh limit. The log also records when a capture crosses 100,000 primitives. It records recent actions, capture geometry counts and part template IDs, and error stacks without typed drawing text. Include reproduction steps and the exact PawPrints, KSA and StarMap versions when [reporting a bug](https://github.com/DymndLab/PawPrints/issues). Review [security and local data](https://github.com/DymndLab/PawPrints/blob/main/SECURITY.md) before sharing game logs or crash dumps.

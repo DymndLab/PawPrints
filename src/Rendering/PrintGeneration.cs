@@ -43,13 +43,25 @@ static class PrintGeneration
             var ids = options.Drawing?.Views.Select(v => v.Id) ?? SheetLayout.Plan(geometry, options).Select(v => v.Id);
             PartPoses.Validate(source, poses, ids.Concat(previous?.Details.Select(d => d.ViewId) ?? []));
         }
-        var result = PosePainting.RenderMain(source, craft, options, warnings, poses, token,
-            composeAnnotations: previous == null);
         if (options.Drawing == null)
-            result = PosePainting.RenderMain(source, craft, options with
+        {
+            var fit = geometry;
+            if (poses.Length != 0)
             {
-                Drawing = DrawingPlacements.FromScene(result.Scene!)
-            }, warnings, poses, token, composeAnnotations: previous == null);
+                var ids = SheetLayout.Plan(geometry, options).Select(region => region.Id);
+                fit = new Capture(ids.SelectMany(id =>
+                    PartPoses.Exterior(source, PartPoses.Apply(source, poses, id)).Meshes).ToArray());
+            }
+            var resolved = FixedViewLayouts.Resolve(fit, options);
+            var regions = SheetLayout.Plan(fit, resolved, true);
+            // The old portrait single-view region has no editable projection scale.
+            // Resolve the standard single-view fit before adopting it into the editor.
+            if (regions.Any(v => v.Frame == null))
+                regions = SheetLayout.Plan(fit, resolved with { DrawingSize = 70 }, true);
+            options = options with { Drawing = DrawingPlacements.FromViews(regions, resolved) };
+        }
+        var result = PosePainting.RenderMain(source, craft, options, warnings, poses, token,
+            composeAnnotations: previous == null, deferPreview: previous != null);
         return previous == null ? result : CompositionRegeneration.Rebuild(result, previous, token,
             preservePaperPositions: refresh != null, refresh: refresh);
     }

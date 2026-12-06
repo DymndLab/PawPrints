@@ -3,7 +3,6 @@ namespace Blueprint.Rendering;
 
 record Capture(Mesh[] Meshes)
 {
-    internal bool Detailed { get; init; }
     internal bool NormalLineworkPrepared { get; init; }
 }
 record TextureInfo(string Path, int Width, int Height);
@@ -31,6 +30,7 @@ record HatchEdgeVariant(string Label, float ShadowShift = 0, float Feather = 0, 
 sealed partial class BlueprintRenderer
 {
     CurvatureLines? curvature;
+    internal CurvatureLines? CacheableCurvature => curvature?.EstimatedRetainedBytes <= SheetLayout.CurvatureCacheBudget ? curvature : null;
     readonly Dictionary<int, Vector4> solarBounds = new();
     float[]? solarInk;
     readonly int W, H;
@@ -97,7 +97,10 @@ sealed partial class BlueprintRenderer
             Triangles = new(checked((int)triangles));
         }
         else
+        {
+            RenderMemory.RequireGeometry(0, pixels);
             Triangles = new();
+        }
         depth = new float[pixels];
         tone = new float[pixels];
         luma = new float[pixels];
@@ -192,6 +195,7 @@ sealed partial class BlueprintRenderer
                 uv = m.UV.Select(v => new Vector2((float)v[0], (float)v[1])).ToArray();
             }
             geometry.Add((pos, norms, uv));
+            if (frame == null)
             foreach (var p in pos)
             {
                 float x = Vector3.Dot(p, right), y = Vector3.Dot(p, up);
@@ -373,12 +377,7 @@ sealed partial class BlueprintRenderer
                     {
                         float cosine = Vector3.Dot(t.Face, other.Face);
                         if (cosine < cos && !curvature.Smooth(t.Mesh, t.Source, other.Source, cos))
-                        {
-                            // Finer folds use lighter ink than the structural 22-degree creases.
-                            const float normalCrease = .92718385f;
-                            float weight = capture.Detailed && cosine >= normalCrease ? .32f : .8f;
-                            line = Math.Max(line, weight);
-                        }
+                            line = Math.Max(line, .8f);
                     }
                 }
                 structuralLines[q] = line;

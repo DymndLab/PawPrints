@@ -10,7 +10,7 @@ static class ProfileStorageChecks
         var to = new ProfileStorage(Path.Combine(root, "transfer-to"));
         var preferences = new TitlePreferences(
             new(Company: "Orbit Paperworks", Creator: "Casey Example", CreatorInitials: "CE", Title: "Only this sheet"),
-            "brand.png", true, false, 1, 1, true,
+            "brand.png", true, false, 1, 1,
             new(DrawingOutput.Image, 1080, 1920, Theme: 2, Grid: false, Zones: false, Wear: 4),
             false, LeaderLine.Dashed, LeaderTip.OutlineTriangle);
         new TitlePreferenceStore(from).Save(preferences);
@@ -44,6 +44,10 @@ static class ProfileStorageChecks
             "Profile round trip retains paper, size, projection, persistent editor preferences and optional libraries");
 
         var destinationTransfer = new ProfileTransfer(to);
+        var foreignGrant = bundle with { Settings = bundle.Settings with { DiagnosticChoice = 1,
+            ConsentGeneration = Guid.NewGuid() } };
+        var filtered = destinationTransfer.Apply(foreignGrant);
+        check(filtered.DiagnosticChoice == 0 && filtered.ConsentGeneration == Guid.Empty, "Profile import cannot grant diagnostics");
         var merged = destinationTransfer.Apply(bundle);
         check(merged.LogoFile == "brand (2).png" && File.ReadAllBytes(Path.Combine(to.Logos, merged.LogoFile)).SequenceEqual(selected) &&
             File.ReadAllBytes(Path.Combine(to.Logos, "brand.png")).SequenceEqual(different),
@@ -181,7 +185,7 @@ static class ProfileStorageChecks
             Check(Blueprint.Rendering.Png.ReadOwn(firstPrint).Length == printable.Rgb.Length
                 && !Directory.GetFiles(replacement, "*.partial").Any(),
                 "Selected-folder PNG is readable and atomic save leaves no partial file");
-            var prepared = Blueprint.Rendering.FinalPng.Prepare(printable, null, false, "2026-11-24", 0, default);
+            var prepared = Blueprint.Rendering.FinalPng.Prepare(printable, "2026-11-24", 0, default);
             using (var pending = prepared.Stage(replacement, "collision", default))
             {
                 File.WriteAllText(pending.Target, "existing");
@@ -195,14 +199,12 @@ static class ProfileStorageChecks
             var smaller = prepared.Smaller(prepared.Encoded.Count / 2, default);
             Check(smaller.Size.Width < prepared.Size.Width && smaller.Encoded.Count <= prepared.Encoded.Count / 2 &&
                 prepared.Size == printable.Options.OutputPage, "Smaller copy measures the encoded result and preserves original dimensions");
-            Check(Blueprint.Rendering.FinalPng.Is4K(new(3840, 2160)) && Blueprint.Rendering.FinalPng.Is4K(new(2160, 3840)) &&
-                !Blueprint.Rendering.FinalPng.Is4K(new(2880, 2880)), "Detailed export recognizes both 4K orientations");
             var portraitOptions = new Blueprint.Rendering.PrintOptions(Orientation: 3, CustomWidth: 2160, CustomHeight: 3840,
                 Grid: false, Zones: false, TitleBlockVisible: false);
             var portrait = Blueprint.Rendering.BlankDrawing.Create("Portrait", portraitOptions, default);
             var project = Blueprint.Rendering.DrawingProject.Capture(portrait, new(portrait.Scene!), null);
             var opened = Blueprint.Rendering.DrawingProjectCodec.Read(Blueprint.Rendering.DrawingProjectCodec.Write(project)).Render(null, null, null, default);
-            var portraitPng = Blueprint.Rendering.FinalPng.Prepare(opened, null, true, "2026-11-24", 0, default);
+            var portraitPng = Blueprint.Rendering.FinalPng.Prepare(opened, "2026-11-24", 0, default);
             using (var pending = portraitPng.Stage(replacement, "portrait", default))
             {
                 string file = pending.Publish();
@@ -210,8 +212,9 @@ static class ProfileStorageChecks
                     Blueprint.Rendering.Png.ReadOwn(file).AsSpan().SequenceEqual(portraitPng.Rgb) &&
                     new FileInfo(file).Length == portraitPng.Encoded.Count, "Reopened portrait project exports exact 4K preview pixels and measured bytes");
             }
-            try { Blueprint.Rendering.FinalPng.Prepare(printable, null, false, "", 2L << 30, default); throw new Exception("Export budget bypassed"); }
-            catch (InvalidOperationException error) when (error.Message.Contains("limit")) { }
+            try { new DrawingMemory("test export", Observe: () => default).Run(() =>
+                Blueprint.Rendering.FinalPng.Prepare(printable, "", 2L << 30, default)); throw new Exception("Large export bypassed unknown-memory warning"); }
+            catch (MemoryRefusal error) when (error.Decision.Kind == AdmissionKind.Headroom) { }
             Check(!Directory.GetFiles(Path.GetDirectoryName(destinations.FilePath)!, "*.tmp").Any(),
                 "Saving folder preference leaves no temporary settings file");
             File.WriteAllText(destinations.FilePath, "{broken");
@@ -229,16 +232,25 @@ static class ProfileStorageChecks
                 CreatorInitialsSize: 88);
             titleStore.Save(author, "company.png");
             var restored = new TitlePreferenceStore(first).Load()!;
-            Check(!restored.HideStartupControls && !restored.RemoveMeshLimit, "New profiles show the controls guide and enforce the mesh limit");
-            titleStore.Save(restored with { HideStartupControls = true, RemoveMeshLimit = true });
+            var legacySettings = JsonSerializer.SerializeToNode(restored)!.AsObject();
+            legacySettings["DrawingBudgetMiB"] = "broken";
+            legacySettings["DetailedExport"] = true;
+            legacySettings["RemoveMeshLimit"] = true;
+            File.WriteAllText(first.Preferences, legacySettings.ToJsonString());
+            var normalized = titleStore.Load()!;
+            Check(normalized.Data.Creator == author.Creator && normalized.DiagnosticChoice == 0,
+                "Legacy drawing limits and Detailed export preserve unrelated settings");
+            var grant = restored with { DiagnosticChoice = 1, ConsentGeneration = Guid.NewGuid() };
+            titleStore.Save(grant);
+            Check(titleStore.Load()!.DiagnosticChoice == 1 && TitlePreferenceStore.Normalize(grant with { DiagnosticChoice = 2 }).DiagnosticChoice == 0,
+                "Only a recognized versioned grant permits diagnostics");
+            Check(!restored.HideStartupControls, "New profiles show the controls guide");
+            titleStore.Save(normalized with { HideStartupControls = true });
             var hidden = new TitlePreferenceStore(first).Load()!;
-            Check(hidden.HideStartupControls && hidden.RemoveMeshLimit, "Dismissing the guide and lifting the mesh limit persist across sessions");
+            Check(hidden.HideStartupControls && !File.ReadAllText(first.Preferences).Contains("DetailedExport"),
+                "A profile with Detailed enabled saves with one export mode and keeps the guide preference");
             titleStore.Save(hidden with { HideStartupControls = false });
-            var reenabled = new TitlePreferenceStore(first).Load()!;
-            Check(!reenabled.HideStartupControls && reenabled.RemoveMeshLimit, "Preferences can restore the startup guide independently");
-            Check(!restored.DetailedExport, "Detailed export defaults off");
-            titleStore.Save(author, "company.png", detailedExport: true);
-            Check(new TitlePreferenceStore(first).Load()!.DetailedExport, "Detailed export preference survives a profile reload");
+            Check(!titleStore.Load()!.HideStartupControls, "Preferences can restore the startup guide");
             Check(restored.Data.Creator == author.Creator && restored.Data.CreatorInitials == "TA",
                 "Drawn-by identity survives a new preference-store session");
             Check(restored.Data.Company == author.Company && restored.LogoFile == "company.png"

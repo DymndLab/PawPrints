@@ -53,6 +53,7 @@ sealed record RenderedDetail(ExplodedDetail Definition, ProjectionFrame Frame, i
     {
         get; init;
     }
+    public Box? ScaleLabelBounds { get; init; }
     public DetailSizing? Sizing
     {
         get; init;
@@ -527,13 +528,12 @@ static class ExplodedGeometry
 
             effectiveSizing = new(PrintScale.Density(options ?? new()) / frame.Scale, frame.Scale, frame.Center, w, h);
         }
-        if ((long)w * h > remainingPixels)
-            throw new InvalidOperationException("View layers exceed the retained-pixel memory budget (16,777,216 pixels). Reduce view sizes.");
+        RenderMemory.RequireTilePixels((long)w * h, remainingPixels);
         token.ThrowIfCancellationRequested();
         // Size tiers use the visible assembly before explosion offsets, so
         // spreading or resizing a detail does not promote or demote parts.
         var unspread = new Capture(geometry.OriginalMeshes.Select(i => source.Assembly.Geometry.Meshes[i]).ToArray());
-        var inkGeometry = NormalLinework.Prepare(geometry.Capture, token, unspread, options?.Detailed == true);
+        var inkGeometry = NormalLinework.Prepare(geometry.Capture, token, unspread);
         var pixels = DetailSampling.Render(inkGeometry, source.Maps, detail.Caption, detail.View, frame, token);
         if (detail.Guides)
         {

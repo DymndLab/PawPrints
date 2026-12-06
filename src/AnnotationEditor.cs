@@ -458,6 +458,8 @@ public sealed partial class BlueprintMod
         var point = new Vec((mouse.X - origin.X) / factor, (mouse.Y - origin.Y) / factor);
         bool editable = !busy && PrintIsCurrent && document != null;
         bool hovered = ImGui.IsItemHovered();
+        if (DrawPrintedScaleMenu(point, hovered, editable))
+            return;
         if (DrawWearPlacement(point, factor, origin, hovered, editable))
             return;
         if (DrawProjectionSource(point, factor, origin, hovered, editable) ||

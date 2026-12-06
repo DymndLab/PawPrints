@@ -7,7 +7,8 @@ public sealed partial class BlueprintMod
 {
     static bool viewSizeDialog, viewSizeUpdating;
     static int sizeView;
-    static float sizeStartRatio, sizePercent = 100;
+    static float sizeStartRatio, sizeRatio, sizePercent = 100;
+    static int[] scaleMenuViews = [], sizeViews = [];
     static string sizeMessage = "";
     static Task<ScaleFit?>? sizeFitTask;
     static ScaleFit? sizeFit;
@@ -15,12 +16,13 @@ public sealed partial class BlueprintMod
     static float? ViewSizeRatio(int view) => view < 1000 ? document?.Scene.Drawing is { } d ? ProjectionGroups.Ratio(d, view) : null :
         sheet?.Scene?.Details.FirstOrDefault(d => d.Definition.ViewId == view)?.Sizing?.Ratio;
 
-    static void BeginViewSize(int view)
+    static void BeginViewSize(int view, int[]? linkedTargets = null)
     {
         if (busy || ViewSizeRatio(view) is not { } ratio)
             return;
         sizeView = view;
-        sizeStartRatio = ratio;
+        sizeViews = linkedTargets ?? [view];
+        sizeStartRatio = sizeRatio = ratio;
         sizePercent = 100;
         sizeMessage = "";
         sizeFit = null;
@@ -79,6 +81,7 @@ public sealed partial class BlueprintMod
             if (viewSizeUpdating && !busy)
             {
                 viewSizeUpdating = false;
+                sizeRatio = accepted;
                 sizePercent = 100 * sizeStartRatio / accepted;
                 sizeMessage = status.StartsWith("Preview failed:", StringComparison.Ordinal) ? status : "";
             }
@@ -95,7 +98,8 @@ public sealed partial class BlueprintMod
             try
             {
                 ImGui.SetNextItemWidth(360);
-                ImGui.SliderFloat("##View size percent"u8, ref sizePercent, 10, 400, "%.1f%%"u8);
+                if (ImGui.SliderFloat("##View size percent"u8, ref sizePercent, 10, 400, "%.1f%%"u8))
+                    sizeRatio = Math.Clamp(sizeStartRatio * 100 / sizePercent, .01f, 1000000);
                 update = ImGui.IsItemDeactivatedAfterEdit();
                 var a = ImGui.GetItemRectMin();
                 var z = ImGui.GetItemRectMax();
@@ -106,8 +110,14 @@ public sealed partial class BlueprintMod
                     float x = a.X + inset + (z.X - a.X - 2 * inset) * (fit.Maximum - 10) / 390;
                     ImGui.GetWindowDrawList().AddLine(new float2(x, a.Y), new float2(x, z.Y), 0xFF55DDEE, 2);
                 }
-                sizePercent = Math.Clamp(sizePercent, 10, 400);
-                ImGui.Text($"Scale 1:{Math.Clamp(sizeStartRatio * 100 / sizePercent, .01f, 1000000):0.##}");
+                ImGui.Text("Scale 1 :");
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(150);
+                if (ImGui.InputFloat("##Exact scale"u8, ref sizeRatio) && ValidScaleRatio(sizeRatio))
+                    sizePercent = 100 * sizeStartRatio / sizeRatio;
+                update |= ImGui.IsItemDeactivatedAfterEdit();
+                if (!ValidScaleRatio(sizeRatio))
+                    PrintUiStyle.Warning("Enter a scale between 0.01 and 1000000.");
                 if (sizeFit is { } limit)
                 {
                     PrintUiStyle.Warning(limit.Maximum < 400
@@ -117,44 +127,32 @@ public sealed partial class BlueprintMod
                     if (limit.Maximum < 400 && ImGui.Button("Use max fit"u8))
                     {
                         sizePercent = limit.Maximum;
+                        sizeRatio = sizeStartRatio * 100 / sizePercent;
                         update = true;
                     }
                 }
                 if (ImGui.Button("Reset to opening size"u8))
                 {
                     sizePercent = 100;
+                    sizeRatio = sizeStartRatio;
                     update = true;
                 }
             }
             finally { ImGui.EndDisabled(); }
-            PrintUiText.Wrapped(sizeView < 1000
+            PrintUiText.Wrapped(sizeViews.Length > 1 ? "Changes the views sharing the title block scale." : sizeView < 1000
                 ? "Changes this projection group only. Independent views retain their scale."
                 : Options.FreeLayout ? "Scales this exploded view and fits its frame around the assembly."
                 : "Changes this detail's parts. Frame and group centres stay fixed.");
             bool tooLarge = sizeFit is { } max && sizePercent > max.Maximum;
-            if (update && !busy && !measuring && !tooLarge)
+            if (update && ValidScaleRatio(sizeRatio) && !busy && !measuring && !tooLarge)
             {
-                float ratio = Math.Clamp(sizeStartRatio * 100 / sizePercent, .01f, 1000000);
-                if (Math.Abs(ratio - accepted) > Math.Max(.00001f, accepted * .000001f))
+                if (sizeRatio != accepted)
                 {
                     sizeMessage = "";
-                    if (sizeView < 1000)
-                        QueueDrawing(ProjectionGroups.SetRatio(CurrentDrawing(), sizeView, ratio));
-                    else
-                    {
-                        var detail = sheet!.Scene!.Details.Single(d => d.Definition.ViewId == sizeView);
-                        QueueDetail(Options.FreeLayout ? DetailFrames.Resize(detail, detail.Sizing!.Ratio / ratio, Options) : detail.Definition with
-                        {
-                            Sizing = detail.Sizing! with
-                            {
-                                Ratio = ratio
-                            }
-                        });
-                    }
-                    viewSizeUpdating = true;
+                    viewSizeUpdating = ApplyScaleRatio(sizeViews, sizeRatio);
                 }
             }
-            ImGui.Text(measuring ? "Checking available space..." : busy ? "Updating preview..." : "Release to update. Close, then Ctrl+Z to undo.");
+            ImGui.Text(measuring ? "Checking available space..." : busy ? "Updating preview..." : "Release the slider or finish typing to apply. Ctrl+Z undoes the change after closing.");
             if (tooLarge)
                 PrintUiStyle.Warning("Render resource limit exceeded. The preview is unchanged.");
             if (sizeMessage.Length > 0)
@@ -166,5 +164,75 @@ public sealed partial class BlueprintMod
             }
         }
         finally { ImGui.EndPopup(); }
+    }
+
+    static bool ValidScaleRatio(float ratio) => ratio is >= .01f and <= 1000000;
+
+    static bool ApplyScaleRatio(int[] views, float ratio)
+    {
+        try
+        {
+            if (views[0] < 1000)
+            {
+                var drawing = CurrentDrawing();
+                foreach (int id in views) drawing = ProjectionGroups.SetRatio(drawing, id, ratio);
+                QueueDrawing(drawing);
+            }
+            else
+            {
+                var detail = sheet!.Scene!.Details.Single(d => d.Definition.ViewId == views[0]);
+                var changed = Options.FreeLayout ? DetailFrames.Resize(detail, detail.Sizing!.Ratio / ratio, Options) : detail.Definition;
+                QueueDetail(changed with { Sizing = (changed.Sizing ?? detail.Sizing!) with { Ratio = ratio } });
+            }
+            return true;
+        }
+        catch (InvalidOperationException error)
+        {
+            sizeMessage = error.Message;
+            ReportFailure(error.Message);
+            return false;
+        }
+    }
+
+    static bool DrawPrintedScaleMenu(System.Numerics.Vector2 point, bool hovered, bool editable)
+    {
+        const string menu = "Round off scale";
+        if (editable && hovered && !ControlsLocked && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
+        {
+            var scene = document!.Scene;
+            var detail = scene.Details.LastOrDefault(d => d.ScaleLabelBounds is { } box && box.Contains(point));
+            scaleMenuViews = [];
+            if (detail?.Sizing != null)
+                scaleMenuViews = [detail.Definition.ViewId];
+            else if (scene.Options is { TitleBlockVisible: true, TitleBlock: { } title } && string.IsNullOrWhiteSpace(title.Scale)
+                && scene.Drawing is { } drawing && CompanyTitleBlock.ScaleLabelBounds(scene.Options).Contains(point))
+            {
+                scaleMenuViews = PrintScale.TitleScaleViews(scene.Views, scene.Options)
+                    .Where(v => drawing.Views.Any(d => d.Id == v.Id))
+                    .Select(v => ProjectionGroups.Root(drawing, v.Id)).Distinct().ToArray();
+            }
+            if (scaleMenuViews.Length > 0) ImGui.OpenPopup(menu);
+        }
+        if (!ImGui.BeginPopup(menu)) return false;
+        try
+        {
+            partMenuOpen = true;
+            if (!editable || scaleMenuViews.Length == 0 || ViewSizeRatio(scaleMenuViews[0]) is not { } ratio)
+                ImGui.CloseCurrentPopup();
+            else
+            {
+                ImGui.Text("Round off scale");
+                foreach (int step in new[] { 1, 5, 10 })
+                    if (ImGui.MenuItem(step == 1 ? "Nearest whole number" : $"Nearest {step}"))
+                    {
+                        float rounded = PrintScale.RoundedRatio(ratio, step);
+                        if (rounded != ratio) ApplyScaleRatio(scaleMenuViews, rounded);
+                    }
+                ImGui.Separator();
+                if (ImGui.MenuItem("Adjust Scale...")) BeginViewSize(scaleMenuViews[0], scaleMenuViews);
+            }
+        }
+        finally { ImGui.EndPopup(); }
+        return true;
     }
 }

@@ -2,6 +2,7 @@ using Blueprint.Rendering;
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
 using KSA;
+using System.Diagnostics;
 
 namespace Blueprint;
 
@@ -9,6 +10,7 @@ public sealed partial class BlueprintMod
 {
     static DrawingNotice? activeNotice;
     static long noticeUntil;
+    const int NoticeDurationMs = 3000;
     static bool scrollToActivity;
     static int missingDetailDelete = -1, replacementDetail = -1;
     static readonly Queue<int> missingRoots = new();
@@ -26,7 +28,7 @@ public sealed partial class BlueprintMod
         drawingNotices.Add(notice);
         if (!notify) return;
         activeNotice = notice;
-        noticeUntil = Environment.TickCount64 + 8000;
+        noticeUntil = Environment.TickCount64 + NoticeDurationMs;
     }
 
     static string? captureFailureMessage;
@@ -88,30 +90,45 @@ public sealed partial class BlueprintMod
         return "Vehicle edits removed " + string.Join(", ", counts) + " from the drawing.";
     }
 
-    static void DrawActivityToast()
+    static void DrawWorkspaceStatus()
     {
-        if (activeNotice is not { } notice || Environment.TickCount64 >= noticeUntil)
-            return;
-        if (missingDetailDelete >= 0 || missingRoots.Count != 0)
+        var scan = pendingScan;
+        double elapsed = Stopwatch.GetElapsedTime(scan?.Started ?? renderStarted).TotalSeconds;
+        bool progress = scan != null || (renderTask != null && activeProgress != null && elapsed >= .3);
+        var notice = activeNotice;
+        bool showNotice = notice != null && Environment.TickCount64 < noticeUntil;
+        if (!progress && !showNotice) return;
+        if ((!progress && (missingDetailDelete >= 0 || missingRoots.Count != 0)) ||
+            ImGui.IsPopupOpen(""u8, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
         {
-            noticeUntil = Environment.TickCount64 + 8000;
+            if (showNotice) noticeUntil = Environment.TickCount64 + NoticeDurationMs;
             return;
         }
         var workspace = ImGui.GetWindowSize();
-        float width = Math.Min(475, workspace.X - 32);
-        if (width < 80) return;
-        ImGui.SetNextWindowPos(ImGui.GetWindowPos() + new float2(workspace.X * .5f, 88), ImGuiCond.Always, new float2(.5f, 0));
+        float width = Math.Min(progress ? 300 : 475, workspace.X - 32);
+        if (width < 80 || workspace.Y < 60) return;
+        ImGui.SetNextWindowViewport(ImGui.GetWindowViewport().ID);
+        CenterDrawingDialog();
         ImGui.SetNextWindowSize(new float2(width, 0), ImGuiCond.Always);
         bool visible = true;
         bool shown = ImGui.Begin("##PawPrintsNotice"u8, ref visible, ImGuiWindowFlags.NoDecoration |
-            ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoInputs |
-            ImGuiWindowFlags.NoFocusOnAppearing);
+            ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove |
+            (progress ? ImGuiWindowFlags.NoInputs : ImGuiWindowFlags.NoNav) |
+            ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.Tooltip);
         try
         {
-            if (shown)
+            if (shown && progress)
+            {
+                if (showNotice) noticeUntil = Environment.TickCount64 + NoticeDurationMs;
+                var state = scan == null ? activeProgress!.Latest : new RenderProgress.Snapshot(RenderProgress.ScanLabel(elapsed), null);
+                DrawRenderProgress(state, elapsed);
+            }
+            else if (shown && notice != null)
             {
                 if (notice.Code is "export.saved" or "render.cancelled" or "project.saved" or "project.opened") PrintUiText.Wrapped(notice.Message);
                 else PrintUiStyle.Warning(notice.Message);
+                if (ImGui.IsWindowHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                    activeNotice = null;
             }
         }
         finally { ImGui.End(); }

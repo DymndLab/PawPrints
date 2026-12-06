@@ -4,9 +4,10 @@ using System.Text.Json;
 namespace Blueprint.Storage;
 
 sealed record TitlePreferences(TitleBlockData Data, string LogoFile, bool LivePreviewUpdates = false,
-    bool TitleBlockVisible = true, int InitialsSizeVersion = 0, int ProjectionAngle = 3, bool DetailedExport = false,
+    bool TitleBlockVisible = true, int InitialsSizeVersion = 0, int ProjectionAngle = 3,
     NewDrawingDefaults? Drawing = null, bool SnapPanels = true, LeaderLine Leader = LeaderLine.Dotted, LeaderTip Endpoint = LeaderTip.Dot,
-    bool RoundPartLabels = false, bool PicketFlagnotes = false, bool RemoveMeshLimit = false, bool HideStartupControls = false);
+    bool RoundPartLabels = false, bool PicketFlagnotes = false, bool HideStartupControls = false,
+    int DiagnosticChoice = 0, Guid ConsentGeneration = default);
 
 sealed record NewDrawingDefaults(DrawingOutput Output, int Width, int Height, int Theme = 0,
     bool Grid = true, bool Zones = true, int Wear = 0)
@@ -60,14 +61,15 @@ sealed class TitlePreferenceStore(ProfileStorage profile)
             ApproverInitialsSize = Math.Clamp(saved.Data.ApproverInitialsSize, InitialsFont.MinPercent, max)
         };
         return saved with { Data = data, LogoFile = FileName(saved.LogoFile), InitialsSizeVersion = 1,
+            DiagnosticChoice = saved.DiagnosticChoice == -1 ? -1 : saved.DiagnosticChoice == 1 && saved.ConsentGeneration != Guid.Empty ? 1 : 0,
             ProjectionAngle = saved.ProjectionAngle == 1 ? 1 : 3 };
     }
 
     public void Save(TitleBlockData data, string logoFile, bool livePreviewUpdates = false,
-        bool titleBlockVisible = true, int projectionAngle = 3, bool detailedExport = false)
+        bool titleBlockVisible = true, int projectionAngle = 3)
     {
         Save(new(data, logoFile, livePreviewUpdates, titleBlockVisible, InitialsSizeVersion: 1,
-            ProjectionAngle: projectionAngle, DetailedExport: detailedExport));
+            ProjectionAngle: projectionAngle));
     }
 
     public void Save(TitlePreferences settings)

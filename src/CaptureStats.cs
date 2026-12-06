@@ -69,6 +69,10 @@ sealed class CaptureStats(bool removeMeshLimit = false)
         if (internalPart) count.Interior += vertices;
         else count.Exterior += vertices;
         templates[template] = count;
+        // Bound the census bookkeeping even when scanning past the old count limit.
+        // The per-primitive source allowance alone eventually exhausts the hard limit.
+        if (!internalPart && exterior.Primitives > SourceLimit / 512)
+            Reject("geometry-source-bytes", SourceBytes(false), SourceLimit, "estimated bytes for detached geometry");
         if (removeMeshLimit && exterior.Primitives + interior.Primitives == PrimitiveLimit + 1)
             PrintDiagnostics.Record($"capture.mesh_limit_exceeded {LogContext} primitives={PrimitiveLimit + 1}");
         if (!removeMeshLimit && exterior.Primitives + interior.Primitives > PrimitiveLimit)
@@ -133,33 +137,34 @@ sealed class CaptureStats(bool removeMeshLimit = false)
         if (materialProblem != null)
         {
             Failure = "material-dimensions";
-            throw new InvalidOperationException(materialProblem + " See PawPrints diagnostics.");
+            throw DrawingMemory.Current.Hard("census", Failure, 0, 0, materialProblem);
         }
         if (decoded > DecodedMaterialLimit)
             Reject("material-decoded-bytes", decoded, DecodedMaterialLimit, "decoded material bytes");
         if (work > WorkingMaterialLimit)
             Reject("material-working-bytes", work, WorkingMaterialLimit, "estimated bytes for material decoding");
-        if (CandidatePixelBytes > 0 && RenderMemory.PeakOverBudget(additional, RetainedBytes) is { } exceeded)
-            Reject("combined-memory", exceeded.Used, exceeded.Limit, "estimated bytes to generate the drawing");
+        try { DrawingMemory.Current.Require(includeInterior ? "capture-interior" : "capture-exterior", additional, RetainedBytes); }
+        catch (MemoryRefusal refused) { Failure = refused.Decision.Reason; throw; }
     }
 
     void Reject(string code, long used, long limit, string unit)
     {
         Failure = code;
         PrintDiagnostics.Record($"capture.budget {LogContext} reason={code} used={used} limit={limit}");
-        const string report = " If you report this large craft, please send the craft file along with your PawPrints log.";
-        if (code is "geometry-source-bytes" or "geometry-render-bytes")
+        string message = code switch
         {
-            string operation = code == "geometry-source-bytes" ? "Copying" : "Rendering";
-            throw new InvalidOperationException($"{operation} this craft's geometry needs an estimated {(double)used / MiB:N1} MiB (limit: {limit / MiB:N0} MiB). Try a smaller assembly.{report}");
-        }
-        string hint = code == "geometry-census-primitives" ? " To try this craft, enable Remove mesh limit in Preferences and generate again." : "";
-        throw new InvalidOperationException($"Craft exceeds export budget: {used:N0} {unit} (limit: {limit:N0}). See PawPrints diagnostics.{hint}{(code is "geometry-census-primitives" or "combined-memory" ? report : "")}");
+            "geometry-source-bytes" => $"Copying this craft needs {MemoryAdmission.Size(used)} (limit: {MemoryAdmission.Size(limit)}). Try a smaller assembly.",
+            "geometry-census-primitives" => $"Capture reached {used:N0} mesh primitives. Try a smaller assembly.",
+            _ => $"Craft requires {MemoryAdmission.Size(used)} for {unit} (limit: {MemoryAdmission.Size(limit)}). Reduce the assembly scope."
+        };
+        throw DrawingMemory.Current.Hard("census", code, used, limit, message);
     }
 
     public void Log(TimeSpan elapsed)
     {
         PrintDiagnostics.Record($"capture.geometry census={(Complete ? "complete" : "partial")} exterior_vertices={exterior.Vertices} exterior_triangles={exterior.Triangles} exterior_primitives={exterior.Primitives} exterior_parts={exterior.Parts.Count} interior_vertices={interior.Vertices} interior_triangles={interior.Triangles} interior_primitives={interior.Primitives} interior_parts={interior.Parts.Count} unique_primitives={exterior.UniquePrimitives + interior.UniquePrimitives} unique_vertices={exterior.UniqueVertices + interior.UniqueVertices} unique_triangles={exterior.UniqueTriangles + interior.UniqueTriangles} census_mesh_parts={exterior.Parts.Count + interior.Parts.Count(id => !exterior.Parts.Contains(id))} captured_parts={CapturedParts} interior_omitted={InteriorOmitted} interior_failure={InteriorFailure} estimated_source_bytes={SourceBytes(true)} estimated_geometry_working_bytes={WorkingGeometryBytes(true)} material_count={exterior.Materials + interior.Materials} raw_material_bytes={exterior.RawBytes + interior.RawBytes} decoded_material_bytes={exterior.DecodedBytes + interior.DecodedBytes} retained_estimate_bytes={RetainedBytes} pixel_working_estimate_bytes={CandidatePixelBytes} peak_estimate_bytes={EstimatedPeakBytes} census_ms={CensusMilliseconds} elapsed_ms={(long)elapsed.TotalMilliseconds} copy_ms={CopyMilliseconds} budget_failure={Failure} {LogContext}");
+        DrawingMemory.Current.Census?.Invoke(exterior.Primitives + interior.Primitives, craftLabel,
+            string.Join(", ", templates.OrderByDescending(x => x.Value.Exterior + x.Value.Interior).Take(10).Select(x => x.Key)));
         foreach (var entry in templates.OrderByDescending(x => x.Value.Exterior + x.Value.Interior).ThenBy(x => x.Key, StringComparer.Ordinal).Take(10))
         {
             string id = new(entry.Key.Take(100).Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' ? c : '_').ToArray());

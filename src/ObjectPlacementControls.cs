@@ -136,12 +136,14 @@ public sealed partial class BlueprintMod
         var current = sheet!;
         var source = current.PoseSource!;
         var options = current.Options;
+        RenderedDetail? draftTile = null;
         ExplodedDetail prepared = detail;
         float previewInset = 0;
         StartGhost("exploded detail", token =>
         {
             var assembly = PartPoses.Apply(source, current.Scene!.Poses, detail.ViewId);
             var tile = ExplodedGeometry.Render(new(assembly, source.Maps), detail, token, options);
+            draftTile = tile;
             prepared = tile.Definition;
             string heading = SheetLayout.ViewName(detail.ViewId), caption = AnnotationText.Clean(detail.Caption, 60);
             string scale = "SCALE " + PrintScale.Ratio(tile.Frame, options);
@@ -173,16 +175,10 @@ public sealed partial class BlueprintMod
             canvas.Text(caption, (int)(center - caption.Length * NativeText.MonoWidth(font) / 2), captionY + font + 4, font, 1);
             canvas.Text(scale, (int)(center - scale.Length * NativeText.MonoWidth(15) / 2), captionY + 2 * font + 8, 15, 1);
             NativeText.Apply(canvas.Pixels, width, height, canvas.Runs);
-            var rgba = new byte[checked(width * height * 4)];
-            for (int i = 0; i < width * height; i++)
-            {
-                rgba[i * 4] = 255;
-                rgba[i * 4 + 1] = 221;
-                rgba[i * 4 + 2] = 68;
-                rgba[i * 4 + 3] = canvas.Pixels[i * 3];
-            }
+            var rgba = PlacementPreviews.TintView(canvas.Pixels, options.Theme);
             return new PlacementPreview(width, height, rgba, new(0, 0, width, height), new(center, captionY + font));
-        }, b => QueueDetail(prepared with { Bounds = new(b.X + previewInset, b.Y, prepared.Bounds.Width, prepared.Bounds.Height) }),
+        }, b => QueuePreparedDetail(prepared with { Bounds = new(b.X + previewInset, b.Y, prepared.Bounds.Width, prepared.Bounds.Height) },
+            ReferenceEquals(sheet, current) && current.Scene!.Poses.SequenceEqual(document!.Scene.Poses) ? draftTile : null),
             b => PanelClear(b, detail.Id), b => PositionPanel(b, detail.Id));
     }
 }

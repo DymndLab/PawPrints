@@ -22,6 +22,8 @@ public sealed partial class BlueprintMod
 
     static void ClearScope()
     {
+        EndAction(scopeAction, "cancelled");
+        scopeAction = null;
         if (scopeCancellation is { } cancellation && scopeTask is { } task)
         {
             cancellation.Cancel();
@@ -52,6 +54,12 @@ public sealed partial class BlueprintMod
 
     static void BeginDetailScope(uint? seed, int editing, bool replaceRoot)
     {
+        if (issuing == null)
+        {
+            Action restart = () => BeginDetailScope(seed, editing, replaceRoot);
+            SubmitDrawing("exploded scope", restart, restart);
+            return;
+        }
         var source = basePrint?.DetailSource;
         if (source?.Assembly.Topology == null || seed == null)
         {
@@ -98,7 +106,13 @@ public sealed partial class BlueprintMod
             Separation = Math.Max(1, scopeDraft.Separation),
             Groups = scopeDraft.Groups?.Select(group => group with { Hidden = false }).ToArray()
         };
-        scopeTask = Task.Run(() => RenderMemory.InSlot(() => BuildScopePreview(source, previewDetail, token), token), token);
+        long retained = RenderMemory.Retained(sheet, basePrint);
+        scopeAction = issuing;
+        scopeTask = Task.Run(() => RenderMemory.InSlot(() =>
+        {
+            DrawingMemory.Current.Require("exploded scope", checked(96L * 904 * 704), retained);
+            return BuildScopePreview(source, previewDetail, token);
+        }, token, retained), token);
     }
 
     static ScopePreview BuildScopePreview(ExplodedSource source, ExplodedDetail detail, CancellationToken token)
@@ -240,9 +254,21 @@ public sealed partial class BlueprintMod
                 var result = scopeTask.GetAwaiter().GetResult();
                 scopeTexture = new PreviewTexture(result.Pixels.Width, result.Pixels.Height, result.Rgba);
                 scopePreview = result;
+                EndAction(scopeAction, "completed");
+                scopeAction = null;
+            }
+            catch (MemoryRefusal refusal)
+            {
+                var operation = scopeAction;
+                scopeAction = null;
+                CancelDetailGesture();
+                AskMemory(operation, refusal);
+                ImGui.CloseCurrentPopup();
+                return;
             }
             catch (Exception e)
             {
+                EndAction(scopeAction, "handled failure", e);
                 CancelDetailGesture();
                 ImGui.CloseCurrentPopup();
                 PrintDiagnostics.Error("exploded.scope.preview", e);

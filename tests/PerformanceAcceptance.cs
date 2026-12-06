@@ -111,7 +111,9 @@ static class PerformanceAcceptance
         {
             if (phase == 0)
             {
-                using var reader = File.OpenText(Path.Combine(instance, "Vehicles", crafts[index], "vehicle.xml"));
+                var vehicles = crafts[index] == "Lander_1" ? Path.Combine(instance, "Vehicles") :
+                    Path.Combine(Path.GetDirectoryName(typeof(PartTree).Assembly.Location)!, "Content", "Core", "defaultvehicles");
+                using var reader = File.OpenText(Path.Combine(vehicles, crafts[index], "vehicle.xml"));
                 var data = (VehicleSaveData)VehicleSaves.VehicleSerializer.Deserialize(reader)!;
                 data.OnDataLoad(KSA.Mod.Empty);
                 var parts = PartTree.Deserialize(new PartTreeData { Root = data.RootPartInstance!, SequenceEnvironments = data.SequenceEnvironments, FuelLinks = data.FuelLinks });
@@ -138,7 +140,7 @@ static class PerformanceAcceptance
                 Set("creatingBlank", true);
                 phase = 2;
             }
-            else if (phase == 2 && Field("renderTask") == null)
+            else if (phase == 2 && Field("pendingScan") == null && Field("renderTask") == null)
             {
                 var sheet = Field("sheet") ?? throw new Exception("Generate: " + Field("status"));
                 var scene = Get(sheet, "Scene");
@@ -193,7 +195,7 @@ static class PerformanceAcceptance
                 phase = 3;
                 frames = 0;
             }
-            else if (phase >= 3 && Field("renderTask") == null)
+            else if (phase >= 3 && Field("pendingScan") == null && Field("renderTask") == null)
             {
                 var sheet = Field("sheet")!;
                 var scene = Get(sheet, "Scene");

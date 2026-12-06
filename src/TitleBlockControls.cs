@@ -40,6 +40,7 @@ public sealed partial class BlueprintMod
 
     static void InitializeTitleBlock()
     {
+        profileDefaults = new(new(), "", InitialsSizeVersion: 1);
         var storage = ProfileStorage.FromResolvedProfile(KSA.Constants.DocumentsFolderPath);
         logoFolder = storage.Logos;
         titlePreferences = new(storage);
@@ -67,7 +68,6 @@ public sealed partial class BlueprintMod
     static void ApplySavedEditorPreferences()
     {
         livePreviewUpdates = profileDefaults.LivePreviewUpdates;
-        detailedExport = profileDefaults.DetailedExport;
         snapPanels = profileDefaults.SnapPanels;
         defaultLine = (int)profileDefaults.Leader;
         defaultTip = (int)profileDefaults.Endpoint;

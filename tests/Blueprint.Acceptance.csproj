@@ -8,6 +8,7 @@
     <Compile Include="PoseAcceptance.cs" />
     <Compile Include="PerformanceAcceptance.cs" />
     <Compile Include="DrawingAcceptance.cs" />
+    <Compile Include="PlacementCounters.cs" />
     <Reference Include="$(GameDir)/KSA.dll" Private="false" />
     <Reference Include="$(GameDir)/Brutal.*.dll" Private="false" />
     <Reference Include="$(GameDir)/Planet.*.dll" Private="false" />

@@ -20,7 +20,7 @@ static class FixtureChecks
         for (int i = 0; previewExact && i < Sheet.Width * Sheet.Height; i++)
             previewExact = sheet.PreviewRgba[i * 4] == sheet.Rgb[i * 3] && sheet.PreviewRgba[i * 4 + 1] == sheet.Rgb[i * 3 + 1] && sheet.PreviewRgba[i * 4 + 2] == sheet.Rgb[i * 3 + 2] && sheet.PreviewRgba[i * 4 + 3] == 255;
         Check(previewExact, "Preview preserves every printed ink/text pixel and opaque alpha at native resolution");
-        var baseline = Png.ReadOwn(Path.Combine(root, "lander-1-native-annotation-base.png"));
+        var baseline = Png.ReadOwn(Path.Combine(root, "lander-1-v0.6.4-grid-off.png"));
         long error = 0;
         int count = 0, maxError = 0;
         // Compare craft ink within the reference region, excluding border and title typography.

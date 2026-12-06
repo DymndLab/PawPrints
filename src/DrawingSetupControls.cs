@@ -332,10 +332,9 @@ public sealed partial class BlueprintMod
             setupStage = SetupStage.Editing;
         }
         ImGui.EndDisabled();
-        DrawRenderProgress();
-        if (renderTask != null && ImGui.Button("Cancel render")) cancellation?.Cancel();
+        if ((pendingScan != null || renderTask != null) && ImGui.Button("Cancel render")) CancelCurrentRender();
         DrawOpenDrawing(editor);
-        DrawActivityToast();
+        DrawWorkspaceStatus();
     }
 
     static void DrawNewDrawingTemplates(VehicleEditor editor, NewDrawingDraft draft)

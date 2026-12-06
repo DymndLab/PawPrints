@@ -42,19 +42,15 @@ static class PrintRecoveryChecks
             var doc = Activator.CreateInstance(Type("AnnotationDocument"), new object?[] { scene, null })!;
             Set("sheet", sheet);
             Set("document", doc);
-            // Open adopts the project's output. Export quality belongs to the profile.
-            Set("detailedExport", true);
-            foreach (var size in new[] { (3840, 2160, true), (2048, 2048, false), (2160, 3840, true) })
+            foreach (var size in new[] { (3840, 2160), (2048, 2048), (2160, 3840) })
             {
                 var output = Copy(accepted, ("Orientation", 3), ("CustomWidth", size.Item1), ("CustomHeight", size.Item2));
                 Call("AdoptPrintSettings", output);
-                var reopened = Copy(sheet, ("Options", output));
-                Set("sheet", reopened);
+                Set("sheet", Copy(sheet, ("Options", output)));
                 var key = Property("CurrentExportKey");
-                check((bool)key.GetType().GetProperty("Detailed")!.GetValue(key)! == size.Item3 &&
-                    (bool)Get("detailedExport")!, $"Opening {size.Item1} x {size.Item2} applies the remembered 4K preference");
+                check(Equals(key.GetType().GetProperty("Output")!.GetValue(key), output.GetType().GetProperty("OutputPage")!.GetValue(output)),
+                    $"Opening {size.Item1} x {size.Item2} preserves the selected PNG dimensions");
             }
-            Set("detailedExport", false);
             Set("sheet", sheet);
             Call("AdoptPrintSettings", accepted);
             Set("exportSource", sheet);

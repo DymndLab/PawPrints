@@ -97,6 +97,8 @@ public sealed partial class BlueprintMod
         requestedViewDelete = selectedCanvasView;
         bool canvasSelection = selectedHeight >= 0 || selectedCanvasView >= 0;
         requestedReference = canvasSelection ? -1 : selectedKitten;
+        if (edit == 4 && hoveredKitten >= 0)
+            requestedReference = hoveredKitten;
         requestedDelete = canvasSelection ? -1 : selectedText >= 0 ? -2000 - selectedText : selectedSpec >= 0 ? -1000 - selectedSpec : selectedLabel;
     }
 

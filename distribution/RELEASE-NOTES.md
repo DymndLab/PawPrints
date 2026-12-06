@@ -1,3 +1,10 @@
+# PawPrints 0.6.5
+
+- 4K PNGs use the linework on the sheet in both orientations. Older profiles with Detailed export enabled automatically use this same output.
+- Choose your sheet and views, then generate. PawPrints scans the craft and checks available memory automatically. If memory may run short, choose **Cancel** to save your work or **Continue Anyway** to try once. Hard geometry, texture and page limits still apply.
+- Scanning, render progress and save notices appear in the middle of the PawPrints workspace. Placing views individually reuses the preview you just positioned.
+- On first open, choose whether local logs may include PC and memory details. **Preferences > Export diagnostics report** saves recent drawing activity as a ZIP. You can review the report and leave out names, PC details or the saved craft before sharing it yourself.
+
 # PawPrints 0.6.4
 
 - Native Linux x86-64 and Windows x64 share one package. Keep the entire PawPrints folder together when installing manually.

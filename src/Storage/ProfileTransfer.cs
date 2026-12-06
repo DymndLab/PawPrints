@@ -32,7 +32,7 @@ sealed class ProfileTransfer(ProfileStorage profile)
         }
         var layouts = templates ? new LayoutTemplateStore(profile).ReadAll()
             .Select(t => new ProfileTemplate(t.Name, JsonSerializer.Deserialize<JsonElement>(DrawingSchemas.WriteTemplate(t.Template)))).ToArray() : [];
-        var bundle = new ProfileBundle(Kind, 1, TitlePreferenceStore.Normalize(settings), [.. logos], layouts);
+        var bundle = new ProfileBundle(Kind, 1, TitlePreferenceStore.Normalize(settings) with { DiagnosticChoice = 0, ConsentGeneration = Guid.Empty }, [.. logos], layouts);
         Validate(bundle);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(bundle, Json);
         if (bytes.Length > MaxBytes) throw new InvalidDataException("The profile exceeds 64 MB. Export fewer library items.");
@@ -170,7 +170,8 @@ sealed class ProfileTransfer(ProfileStorage profile)
                 if (logo.Name.Equals(settings.LogoFile, StringComparison.OrdinalIgnoreCase)) selected = name;
             }
             foreach (var template in layouts) added.Add(templateStore.Save(template.Name, template.Layout));
-            var applied = settings with { LogoFile = selected };
+            var local = new TitlePreferenceStore(profile).Load();
+            var applied = settings with { LogoFile = selected, DiagnosticChoice = local?.DiagnosticChoice ?? 0, ConsentGeneration = local?.ConsentGeneration ?? Guid.Empty };
             new TitlePreferenceStore(profile).Save(applied);
             return applied;
         }
