@@ -148,7 +148,7 @@ static class DrawingPlacements
                     throw new InvalidOperationException("A projection cannot depend on itself.");
                 cursor = drawing.Views.SingleOrDefault(p => p.Id == parent) ?? throw new InvalidOperationException("Projection source is missing.");
             }
-            var b = Axes(v);
+            var b = PrintAxes(v, options);
             if (!float.IsFinite(b.Right.LengthSquared() + b.Up.LengthSquared() + b.Toward.LengthSquared())
                 || Math.Abs(b.Right.LengthSquared() - 1) > .001f || Math.Abs(b.Up.LengthSquared() - 1) > .001f || Math.Abs(b.Toward.LengthSquared() - 1) > .001f
                 || Vector3.Distance(Vector3.Cross(b.Right, b.Up), b.Toward) > .001f)
@@ -192,7 +192,7 @@ static class DrawingPlacements
 
     public static ViewRegion[]? AppendFrame(RenderScene previous, PrintOptions options, Capture capture, PreparedView? draft)
     {
-        if (draft == null || previous.Drawing is not { } before || options.Drawing is not { } next ||
+        if (previous.Options.FrontDirection != options.FrontDirection || draft == null || previous.Drawing is not { } before || options.Drawing is not { } next ||
             before.Views.Length + 1 != next.Views.Length || next.Views.Length > Limit ||
             before.Ratio != next.Ratio || previous.Options.Page != options.Page ||
             PrintScale.Density(previous.Options) != PrintScale.Density(options) ||
@@ -212,7 +212,7 @@ static class DrawingPlacements
     // Position-only edits keep the already measured projection frames.
     public static ViewRegion[]? RelocateFrames(RenderScene previous, PrintOptions options)
     {
-        if (previous.Drawing is not { } before || options.Drawing is not { } next ||
+        if (previous.Options.FrontDirection != options.FrontDirection || previous.Drawing is not { } before || options.Drawing is not { } next ||
             previous.Options.Page != options.Page || before.Ratio != next.Ratio ||
             before.Views.Length != next.Views.Length || next.Views.Select(v => v.Id).Distinct().Count() != next.Views.Length)
             return null;
@@ -434,12 +434,20 @@ static class DrawingPlacements
         };
     }
 
+    public static ViewAxes PrintAxes(DrawingView view, PrintOptions options)
+    {
+        var axes = Axes(view);
+        if (options.FrontDirection == 1) return axes;
+        var front = SheetLayout.Basis(options.FrontDirection);
+        Vector3 Rotate(Vector3 axis) => axis.X * front.Toward + axis.Y * front.Right + axis.Z * front.Up;
+        return new(Rotate(axes.Right), Rotate(axes.Up), Rotate(axes.Toward));
+    }
+
     public static float SuggestRatio(Capture capture, int camera, PrintOptions options, CancellationToken token = default)
     {
-        var b = SheetLayout.Basis(camera);
-        var area = PageLayout.UpperArea(options);
-        var span = CaptureMeasurements.For(capture, token).Project(capture, b.Right, b.Up, token).Span;
-        float w = span.X, h = span.Y;
-        return PrintScale.Density(options) / PrintScale.FitScale(Math.Min((area.Width - 64) * .65f / Math.Max(.001f, w), (area.Height - ViewCaption.Band - 32) * .65f / Math.Max(.001f, h)), options);
+        var axes = PrintAxes(new(0, camera, 0, 0), options);
+        var extent = CaptureMeasurements.For(capture, token).Project(capture, axes.Right, axes.Up, token).Half * 2;
+        var area = PageLayout.TemplateArea(options);
+        return PrintScale.PlacementRatio(extent, area.Width, area.Height - (options.Captions ? ViewCaption.Band : 0), options);
     }
 }

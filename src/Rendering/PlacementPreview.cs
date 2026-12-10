@@ -39,18 +39,20 @@ static class PlacementPreviews
         var renderer = new BlueprintRenderer(capture, source.Maps, "Placement", view.Camera, token, frame,
             sharedCurvature: poses.Length == 0 ? unposedCurvature : null);
         var tile = renderer.RenderView(_ => { });
-        int h = tile.Height + (options.Captions ? ViewCaption.Band : 0), w = tile.Width;
+        float textWidth = region.Name.Length * NativeText.MonoWidth(options.ViewCaptionFont) + 6;
+        int pad = options.Captions ? Math.Max(0, (int)MathF.Ceiling((textWidth - tile.Width) / 2)) : 0;
+        int h = tile.Height + (options.Captions ? ViewCaption.Band : 0), w = tile.Width + 2 * pad;
         var canvas = new Canvas(new byte[w * h * 3], w, h, new(255));
         for (int y = 0; y < tile.Height; y++)
-            for (int x = 0; x < w; x++)
-                canvas.Ink(x, y, tile.Ink[y * w + x] / 255f);
+            for (int x = 0; x < tile.Width; x++)
+                canvas.Ink(x + pad, y, tile.Ink[y * tile.Width + x] / 255f);
         Vector2? captionAnchor = null;
         if (options.Captions)
         {
             int left = w, top = tile.Height, right = -1, bottom = -1;
             for (int y = 0; y < tile.Height; y++)
-                for (int x = 0; x < w; x++)
-                    if (tile.MeshOwners[y * w + x] >= 0)
+                for (int x = 0; x < tile.Width; x++)
+                    if (tile.MeshOwners[y * tile.Width + x] >= 0)
                     {
                         left = Math.Min(left, x);
                         right = Math.Max(right, x);
@@ -61,8 +63,8 @@ static class PlacementPreviews
             {
                 var mark = ViewCaption.Place(region with
                 {
-                    Bounds = new(0, 0, w, tile.Height)
-                }, new(left, top, right - left + 1, bottom - top + 1));
+                    Bounds = new(pad, 0, tile.Width, tile.Height)
+                }, new(left + pad, top, right - left + 1, bottom - top + 1), options.ViewCaptionFont);
                 canvas.Text(region.Name, (int)mark.Bounds.X, (int)mark.Bounds.Y, mark.FontSize, 1);
                 captionAnchor = ViewAlignment.Anchor(mark.Bounds, mark.FontSize);
             }
@@ -73,7 +75,7 @@ static class PlacementPreviews
             prepared?.Invoke(new(source, region, tile, renderer.CacheableCurvature));
         return new(w, h, rgba, region.Bounds with
         {
-            Height = h
+            X = region.Bounds.X - pad, Width = w, Height = h
         }, captionAnchor, poses.Length == 0 ? renderer.CacheableCurvature : null, DraftSource: source);
     }
 

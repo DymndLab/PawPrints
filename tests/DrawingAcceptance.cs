@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Numerics;
+using Brutal.ImGuiApi;
+using Brutal.Numerics;
 using KSA;
 static class DrawingAcceptance
 {
@@ -332,6 +334,244 @@ static class DrawingAcceptance
     static object? beforeDetail;
     static string? detailPixels, detailOwners;
     static string Digest(byte[] data) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+
+    static int frontStep;
+    static bool frontSequenceDone, movedSource;
+    static int[]? frontSequence;
+    static string? frontInk;
+    static object? originalLens;
+    static bool CheckFrontRoundTrip(object tile)
+    {
+        bool Current() => (bool)Mod.GetProperty("PrintIsCurrent", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        if (frontSequence == null)
+        {
+            int original = (int)Field("frontDirection")!;
+            frontSequence = new[] { original }.Concat(((Array)T("FrontFaces").GetField("All")!.GetValue(null)!).Cast<object>()
+                .Select(f => (int)Get(f, "Camera")).Where(id => id != original)).Append(original).ToArray();
+            originalLens = Get(Get(tile, "Definition"), "Magnification");
+            frontInk = Digest((byte[])Get(Get(tile, "Pixels"), "Ink"));
+        }
+        if (!Current()) throw new Exception("Choosing a front left the accepted drawing locked");
+        if (frontStep > 0 && (int)Field("frontDirection")! != frontSequence[Math.Min(frontStep, frontSequence.Length) - 1])
+            throw new Exception("Accepted front differs from picker choice");
+        if (frontStep == frontSequence.Length)
+        {
+            frontStep++;
+            Call("Generate", KSA.Program.Editor!, false, null, false);
+            return true;
+        }
+        if (frontStep > frontSequence.Length)
+        {
+            if (!Equals(originalLens, Get(Get(tile, "Definition"), "Magnification")) ||
+                frontInk != Digest((byte[])Get(Get(tile, "Pixels"), "Ink")))
+                throw new Exception("Front round trip and regeneration changed the original detail source or ink");
+            return false;
+        }
+        var gameContext = ImGui.GetCurrentContext();
+        var context = ImGui.CreateContext(default);
+        try
+        {
+            ImGui.SetCurrentContext(context);
+            var input = ImGui.GetIO();
+            input.IniFilename = default;
+            input.DisplaySize = new float2(1800, 1200);
+            input.DeltaTime = 1f / 60;
+            input.BackendFlags |= ImGuiBackendFlags.RendererHasTextures;
+            input.Fonts.AddFontDefault();
+            PickFrontFace(frontSequence[frontStep++]);
+        }
+        finally { ImGui.DestroyContext(context); ImGui.SetCurrentContext(gameContext); }
+        return true;
+    }
+
+    static void PickFrontFace(int camera)
+    {
+        var io = ImGui.GetIO();
+        float2 button = default;
+        bool Frame(float2 mouse, bool down)
+        {
+            io.AddMousePosEvent(mouse.X, mouse.Y);
+            io.AddMouseButtonEvent(0, down);
+            ImGui.NewFrame();
+            ImGui.SetNextWindowPos(new float2(24), ImGuiCond.Always);
+            ImGui.SetNextWindowSize(new float2(400, 160), ImGuiCond.Always);
+            ImGui.Begin("Front selection regression"u8);
+            try
+            {
+                Call("DrawFrontDirection");
+                button = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) * .5f;
+                return ImGui.IsPopupOpen("Select Front Face");
+            }
+            finally { ImGui.End(); ImGui.Render(); }
+        }
+        Frame(new float2(0), false);
+        var face = ((Array)T("FrontFaces").GetField("All")!.GetValue(null)!).Cast<object>().Single(f => (int)Get(f, "Camera") == camera);
+        bool changing = (int)Field("frontDirection")! != camera;
+        Frame(button, false);
+        Frame(button, true);
+        if (!Frame(button, false)) throw new Exception("Front picker did not open");
+        if (Field("frontOutline") is not { } outline || ((Array)Get(outline, "Faces")).Length == 0)
+            throw new Exception("Front picker lacks the loaded Lander outline");
+        var center = (Vector2)Get(face, "Center");
+        var pointer = io.DisplaySize * .5f + new float2(center.X, center.Y) * (340 * .28f);
+        Frame(pointer, false); Frame(pointer, false);
+        if (!Frame(pointer, true) || Frame(pointer, false) || (Field("renderTask") != null) != changing)
+            throw new Exception("Front selection did not submit exactly one edit for a changed face: " + camera);
+    }
+
+    static float sourceRadiusBefore, insetScaleBefore;
+    static int detailFontEdits;
+    static void EnlargeDetailLabel(object tile, bool letter)
+    {
+        if (++detailFontEdits > 2) throw new Exception("The applied detail lettering size did not reach the document");
+        var definition = Get(tile, "Definition");
+        var lens = Get(definition, "Magnification");
+        var parent = ((Array)Get(Scene, "Views")).Cast<object>().Single(v => Equals(Get(v, "Id"), Get(lens, "Parent")));
+        int size = (int)definition.GetType().GetMethod("LetterFont")!.Invoke(definition, [Get(Scene, "Options")])!;
+        var mark = lens.GetType().GetMethod("SourceMark")!.Invoke(lens, [parent, size])!;
+        var box = letter ? Get(mark, "Letter") : Get(tile, "CaptionBounds");
+        var point = new Vector2(((Vector2)Get(box, "Center")).X, (float)Get(box, "Y") + 10);
+        string popup = letter ? "Detail source letter" : "Exploded detail actions";
+        var gameContext = ImGui.GetCurrentContext();
+        var context = ImGui.CreateContext(default);
+        var oldTarget = Field("canvasTarget");
+        try
+        {
+            ImGui.SetCurrentContext(context);
+            var io = ImGui.GetIO();
+            io.IniFilename = default;
+            io.DisplaySize = new float2(1600, 1000);
+            io.DeltaTime = 1f / 60;
+            io.BackendFlags |= ImGuiBackendFlags.RendererHasTextures;
+            io.Fonts.AddFontDefault();
+            var pick = T("CanvasObjects").GetMethod("Pick")!.Invoke(null, [Sheet, Scene, Get(Field("document")!, "Labels"), point, 1f, null]);
+            if (!letter && !Equals(Get(pick!, "Id"), Get(definition, "ViewId"))) throw new Exception("Inset caption was not pickable");
+            Set("canvasTarget", pick);
+            Set("partMenuOpen", false);
+            float2 apply = default, sliderEnd = default;
+            void Frame(float2 cursor, bool left = false, bool right = false)
+            {
+                io.AddMousePosEvent(cursor.X, cursor.Y);
+                io.AddMouseButtonEvent(0, left);
+                io.AddMouseButtonEvent(1, right);
+                ImGui.NewFrame();
+                ImGui.SetNextWindowPos(new float2(10));
+                ImGui.SetNextWindowSize(new float2(1200, 800));
+                ImGui.Begin("Detail lettering regression"u8);
+                if (letter) Call("DrawSourceCircleResize", point, 1f, new float2(0), true, true);
+                else Call("DrawDetailCanvas", point, point, 1f, new float2(0), true, true);
+                if (ImGui.BeginPopup(popup))
+                {
+                    var style = ImGui.GetStyle();
+                    var pos = ImGui.GetWindowPos() + style.WindowPadding;
+                    apply = new(pos.X + 20, ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y - style.WindowPadding.Y - ImGui.GetFrameHeight() / 2);
+                    sliderEnd = new(pos.X + 238, apply.Y - ImGui.GetFrameHeight() - style.ItemSpacing.Y);
+                    ImGui.EndPopup();
+                }
+                ImGui.End();
+                ImGui.Render();
+            }
+            var click = new float2(300);
+            Frame(click); Frame(click, right: true); Frame(click); Frame(click);
+            if (apply.X <= 0) throw new Exception("Right-click did not open " + popup);
+            Frame(sliderEnd); Frame(sliderEnd, left: true); Frame(sliderEnd);
+            if (!Equals(Field("detailFontSize"), 72)) throw new Exception("Detail font slider did not reach 72 px");
+            Frame(apply); Frame(apply, left: true); Frame(apply);
+            if (Field("renderTask") == null) throw new Exception("Applying " + popup + " did not submit its size");
+        }
+        finally
+        {
+            Set("canvasTarget", oldTarget);
+            Set("partMenuOpen", false);
+            ImGui.DestroyContext(context);
+            ImGui.SetCurrentContext(gameContext);
+        }
+    }
+
+    static Vector2? beforeMove;
+    static void DragSource(object tile, bool move)
+    {
+        var definition = Get(tile, "Definition");
+        var lens = Get(definition, "Magnification");
+        var parent = ((Array)Get(Scene, "Views")).Cast<object>().Single(v => Equals(Get(v, "Id"), Get(lens, "Parent")));
+        var fontSize = (int)definition.GetType().GetMethod("LetterFont")!.Invoke(definition, [Get(Scene, "Options")])!;
+        var mark = lens.GetType().GetMethod("SourceMark")!.Invoke(lens, [parent, fontSize])!;
+        var letter = (Vector2)Get(Get(mark, "Letter"), "Center");
+        var center = (Vector2)Get(mark, "Center");
+        if (move) beforeMove = center;
+        var start = move ? letter : center + Vector2.UnitX * (float)Get(mark, "Radius");
+        var outward = start + (move ? new Vector2(12, 5) : new Vector2(24, 0));
+        sourceRadiusBefore = (float)Get(lens, "Radius");
+        insetScaleBefore = (float)Get(Get(tile, "Frame"), "Scale");
+
+        // Send synthetic buttons only to this temporary ImGui context. The
+        // player's cursor and the game's input queue retain their own state.
+        var gameContext = ImGui.GetCurrentContext();
+        var context = ImGui.CreateContext(default);
+        try
+        {
+            ImGui.SetCurrentContext(context);
+            var io = ImGui.GetIO();
+            io.IniFilename = default;
+            io.DisplaySize = new float2(1800, 1200);
+            io.DeltaTime = 1f / 60;
+            io.BackendFlags |= ImGuiBackendFlags.RendererHasTextures;
+            io.Fonts.AddFontDefault();
+
+            void Frame(Vector2 point, bool left, bool right = false)
+            {
+                io.AddMousePosEvent(point.X, point.Y);
+                io.AddMouseButtonEvent(0, left);
+                io.AddMouseButtonEvent(1, right);
+                ImGui.NewFrame();
+                ImGui.Begin("Source circle regression"u8);
+                try { Call("DrawSourceCircleResize", point, 1f, new float2(0, 0), true, true); }
+                finally { ImGui.End(); ImGui.Render(); }
+            }
+            Frame(start, false);
+            Frame(start, true);
+            if (Field("circleResize") is not { } resize || ((Array)Get(resize, "LetterInk")).Length == 0)
+                throw new Exception("Pressing the source control did not start a drag with the printed caption glyph.");
+            Frame(outward, true);
+            Frame(outward, true, true);
+            Frame(start, false);
+            if (Field("circleResize") != null || Field("renderTask") != null)
+                throw new Exception("Cancelling a source resize submitted a render.");
+            Frame(start, true);
+            Frame(start, false);
+            if (Field("renderTask") != null) throw new Exception("Clicking the letter without dragging changed the sheet.");
+            Frame(start, true);
+            Frame(outward, true);
+            Frame(outward, false);
+            if (Field("renderTask") == null) throw new Exception("Releasing the resized source did not queue its render.");
+        }
+        finally
+        {
+            ImGui.DestroyContext(context);
+            ImGui.SetCurrentContext(gameContext);
+        }
+    }
+
+    static void PlaceFeatureDetail()
+    {
+        var parent = ((Array)Get(Scene, "Views")).Cast<object>().First();
+        int id = (int)Get(parent, "Id");
+        var visible = (System.Collections.IDictionary)Get(Scene, "Visible");
+        var surface = visible.Keys.Cast<(int View, int Part)>().Where(k => k.View == id)
+            .Select(k => visible[k]!).MaxBy(v => (int)Get(v, "Area"))!;
+        var edges = (Vector2[])Get(surface, "Edges");
+        var point = edges.Length > 0 ? edges[edges.Length / 2] : (Vector2)Get(Get(surface, "Bounds"), "Center");
+        var frame = Get(parent, "Frame");
+        float scale = (float)Get(frame, "Scale");
+        var center = T("CircularDetail").GetMethod("Unproject")!.Invoke(null, [parent, point]);
+        var lens = Activator.CreateInstance(T("CircularDetail"), id, center, 55 / scale)!;
+        int density = (int)T("PrintScale").GetMethod("Density")!.Invoke(null, [Get(Sheet, "Options")])!;
+        var sizing = Activator.CreateInstance(T("DetailSizing"), density / (2 * scale), null, null, 0, 0)!;
+        var root = (uint)T("ExplodedPainting").GetMethod("WholeCraftRoot")!.Invoke(null, [Get(Get(Sheet, "PoseSource"), "Assembly")])!;
+        var draft = Call("NewDetail", root, root, "")!;
+        var bounds = Activator.CreateInstance(T("Box"), 95f, 90f, 246f, 366f)!;
+        Call("QueueDetail", Copy(draft, ("View", Get(parent, "CameraView")), ("Magnification", lens), ("Sizing", sizing), ("Bounds", bounds), ("Guides", false)));
+    }
 
     static void PlacementStability(string instance)
     {
@@ -768,6 +1008,73 @@ static class DrawingAcceptance
                     if ((int)Get(Get(Sheet, "Options"), "Orientation") != 3)
                         throw new Exception("Desktop repage failed: " + Field("status"));
                     Count(4);
+                    if (index == 0 && Environment.GetEnvironmentVariable("PAWPRINTS_DETAIL_QA") == "1")
+                    {
+                        PlaceFeatureDetail();
+                        phase = 27;
+                    }
+                    else { Call("Save"); phase = 19; }
+                }
+                else if (phase == 27)
+                {
+                    var tile = ((Array)Get(Scene, "Details")).Cast<object>().Single();
+                    var definition = Get(tile, "Definition");
+                    if (Environment.GetEnvironmentVariable("PAWPRINTS_FRONT_PICKER_QA") == "1" && frontSequenceDone == false)
+                    {
+                        if (CheckFrontRoundTrip(tile)) return;
+                        frontSequenceDone = true;
+                        evidence.Add(new { craft = crafts[index], frontChoices = frontSequence, editableAfterEach = true, regeneratedDetailInkRetained = true });
+                    }
+                    if (Environment.GetEnvironmentVariable("PAWPRINTS_DETAIL_FONT_QA") == "1")
+                    {
+                        if (!Equals(definition.GetType().GetProperty("SourceLetterSize")!.GetValue(definition), 72))
+                        { EnlargeDetailLabel(tile, letter: true); return; }
+                        if ((int)Get(tile, "CaptionFont") != 72)
+                        { EnlargeDetailLabel(tile, letter: false); return; }
+                    }
+                    if (Environment.GetEnvironmentVariable("PAWPRINTS_SOURCE_RESIZE_QA") == "1")
+                    {
+                        if (beforeMove == null) { DragSource(tile, true); return; }
+                        if (!movedSource)
+                        {
+                            var lens = Get(definition, "Magnification");
+                            var parent = ((Array)Get(Scene, "Views")).Cast<object>().Single(v => Equals(Get(v, "Id"), Get(lens, "Parent")));
+                            var mark = lens.GetType().GetMethod("SourceMark")!.Invoke(lens, [parent, 44])!;
+                            if (Vector2.Distance((Vector2)Get(mark, "Center"), beforeMove.Value + new Vector2(12, 5)) > .01f ||
+                                (float)Get(lens, "Radius") != sourceRadiusBefore || (float)Get(Get(tile, "Frame"), "Scale") != insetScaleBefore)
+                                throw new Exception("Moving the source letter lost the new center, radius or inset scale");
+                            movedSource = true;
+                            DragSource(tile, false);
+                            return;
+                        }
+                        var radius = (float)Get(Get(Get(tile, "Definition"), "Magnification"), "Radius");
+                        if (radius <= sourceRadiusBefore || (float)Get(Get(tile, "Frame"), "Scale") != insetScaleBefore)
+                            throw new Exception("Source resizing lost the chosen coverage or inset scale.");
+                        evidence.Add(new { craft = crafts[index], sourceLetterMoved = true, sourceRimResized = true, radiusBefore = sourceRadiusBefore, radiusAfter = radius, insetScale = insetScaleBefore });
+                    }
+                    var pixels = Get(tile, "Pixels");
+                    if (!((int[])Get(pixels, "MeshOwners")).Any(owner => owner >= 0))
+                        throw new Exception("Circular detail did not render any craft geometry");
+                    detailPixels = Digest((byte[])Get(pixels, "Ink"));
+                    string name = "Lander feature study " + Guid.NewGuid().ToString("N")[..8];
+                    if (Call("WriteDrawingProject", name) is not true || (string?)Field("savedProjectName") != name + ".pawprint")
+                        throw new Exception("Named editable save failed");
+                    beforeDetail = Sheet;
+                    Call("OpenDrawingProject", KSA.Program.Editor!, Field("savedProjectName"));
+                    phase = 28;
+                }
+                else if (phase == 28)
+                {
+                    var tile = ((Array)Get(Scene, "Details")).Cast<object>().Single();
+                    if (ReferenceEquals(Sheet, beforeDetail) || Digest((byte[])Get(Get(tile, "Pixels"), "Ink")) != detailPixels)
+                        throw new Exception("Named project reopen changed the circular detail");
+                    if (Environment.GetEnvironmentVariable("PAWPRINTS_DETAIL_FONT_QA") == "1")
+                    {
+                        if ((int)Get(Get(tile, "Definition"), "SourceLetterSize") != 72 || (int)Get(tile, "CaptionFont") != 72)
+                            throw new Exception("Reopening lost the detail lettering sizes");
+                        evidence.Add(new { craft = crafts[index], sourceLetterRightClickPx = 72, detailCaptionRightClickPx = 72 });
+                    }
+                    evidence.Add(new { craft = crafts[index], circularMagnification = true, namedReopen = true, ink = detailPixels });
                     Call("Save");
                     phase = 19;
                 }

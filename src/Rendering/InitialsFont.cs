@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 static class InitialsFont
 {
     public const int MinPercent = 60, MaxPercent = 300;
+    public const int MaxFontHeight = 480;
     public const string Face = "Reenie Beanie", ApproverFace = "Zeyada";
     public static readonly string[] Names = ["Mr Dafoe", "Kristi", Face, "Nothing You Could Do", "Zeyada", "La Belle Aurore"];
     static readonly string[] Slugs = ["mrdafoe", "kristi", "reeniebeanie", "nothingyoucoulddo", "zeyada", "labelleaurore"];
@@ -112,10 +113,10 @@ static class InitialsFont
         return coverage;
     }
 
-    public static void Draw(Canvas c, string text, Box box, string? style, int percent = 100, bool leftAligned = false) =>
-        DrawFitted(c, text, box, style, percent, leftAligned, compact: false);
+    public static void Draw(Canvas c, string text, Box box, string? style, int percent = 100, bool leftAligned = false, int? pixelHeight = null) =>
+        DrawFitted(c, text, box, style, percent, leftAligned, compact: false, pixelHeight);
 
-    static void DrawFitted(Canvas c, string text, Box box, string? style, int percent, bool leftAligned, bool compact)
+    static void DrawFitted(Canvas c, string text, Box box, string? style, int percent, bool leftAligned, bool compact, int? pixelHeight = null)
     {
         text = AnnotationText.Clean(text, 16);
         if (string.IsNullOrWhiteSpace(text) || box.Width < 1 || box.Height < 1)
@@ -131,9 +132,10 @@ static class InitialsFont
         while (fit > 1 && (ink.Width > box.Width || ink.Height > box.Height))
             ink = Measure(text, face, --fit, compact);
 
-        int size = Math.Max(1, (int)Math.Round(fit * Math.Clamp(percent, MinPercent, MaxPercent) / 100f));
+        int size = pixelHeight is int pixels ? Math.Clamp(pixels, 1, MaxFontHeight)
+            : Math.Max(1, (int)Math.Round(fit * Math.Clamp(percent, MinPercent, MaxPercent) / 100f));
         float factor = (float)size / fit;
-        float x = box.X + (leftAligned && size <= fit ? 0 : (box.Width - ink.Width * factor) * .5f) - ink.X * factor;
+        float x = box.X + (leftAligned ? 0 : (box.Width - ink.Width * factor) * .5f) - ink.X * factor;
         float y = box.Y + (box.Height - ink.Height * factor) * .5f - ink.Y * factor;
         c.Text(text, (int)Math.Round(x), (int)Math.Round(y), size, 1, false, false, false, face);
     }

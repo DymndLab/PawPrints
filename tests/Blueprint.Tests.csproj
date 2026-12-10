@@ -22,6 +22,7 @@
     <Compile Include="CaptureStatsChecks.cs" />
     <Compile Include="DrawingMemoryChecks.cs" />
     <Compile Include="FoundationChecks.cs" />
+    <Compile Include="IconShelfChecks.cs" />
     <Compile Include="StartupChecks.cs" />
     <Compile Include="WearReview.cs" />
     <Compile Include="ArchivalWearChecks.cs" />

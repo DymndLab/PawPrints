@@ -363,11 +363,14 @@ public sealed partial class BlueprintMod
         if (removed >= 0 || removedViews is { Count: > 0 })
         {
             var deleted = removedViews ?? new HashSet<int> { removed };
+            foreach (var detail in current.Details.Where(d => d.Magnification != null && deleted.Contains(d.Magnification.Parent)))
+                deleted.Add(detail.ViewId);
             var remaining = document.Scene.WithDimensions(document.Scene.Dimensions.Where(d => !deleted.Contains(d.ViewId)).ToArray())
                 .WithKittens(document.Scene.Kittens.Where(k => k.SourceView is not { } view || !deleted.Contains(view)).ToArray()).WithPoses(document.Scene.Poses.Where(p => !deleted.Contains(p.View)).ToArray()).WithSpecs(document.Scene.Specs.Select(b => deleted.Contains(b.ViewId) ? b with { Leader = false } : b).ToArray());
             current = current with
             {
                 Scene = remaining,
+                Details = current.Details.Where(d => !deleted.Contains(d.ViewId)).ToArray(),
                 Labels = current.Labels.Where(l => !deleted.Contains(l.ViewId)).ToArray()
             };
         }
@@ -589,19 +592,6 @@ public sealed partial class BlueprintMod
             }
             else
             {
-                int camera = draft.Camera;
-                ImGui.SetNextItemWidth(-1);
-                if (ImGui.Combo("##View direction"u8, ref camera, DrawingPlacements.Names, DrawingPlacements.Names.Length))
-                {
-                    viewDraft = draft with
-                    {
-                        Camera = camera,
-                        Axes = null,
-                        RollDirection = -1
-                    };
-                    PrepareView();
-                }
-                // A compact visual compass complements the named directions.
                 float cell = (ImGui.GetContentRegionAvail().X - 12) / 3;
                 var start = ImGui.GetCursorScreenPos();
                 int[] compass = [6, 3, 2, 5, 1, 7, 0, 4];

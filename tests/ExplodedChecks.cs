@@ -125,6 +125,24 @@ static class ExplodedChecks
 
     public static void Run(Action<bool, string> check, string output)
     {
+        // Measure across one straight silhouette at a fractional sheet position,
+        // including its antialiasing on either side of the edge.
+        var block = new Capture([Cube("Edge", 0, 0, 0) with { FeatureInk = true }]);
+        var strokeFrame = new ProjectionFrame(100, 100, 48.25f, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+        double StrokeWeight(ViewPixels pixels, int rate) =>
+            Enumerable.Range(25 * rate, 12 * rate).Sum(x => (int)pixels.Ink[50 * rate * pixels.Width + x]) / (255.0 * rate);
+        var textures = new Dictionary<string, Texture>();
+        var mainInk = new BlueprintRenderer(block, textures, "Main", 0, default, strokeFrame).RenderView(_ => { });
+        double mainWeight = StrokeWeight(mainInk, 1);
+        foreach (int rate in new[] { 2, 3 })
+        {
+            var frame = strokeFrame with { Width = 100 * rate, Height = 100 * rate, Scale = strokeFrame.Scale * rate };
+            var high = new BlueprintRenderer(block, textures, "Detail", 0, default, frame, rate).RenderView(_ => { });
+            check(mainWeight > 1 && Math.Abs(StrokeWeight(high, rate) - mainWeight) < .01,
+                $"Detail silhouette at {rate}x has the main view's printed stroke weight");
+        }
+        var insetInk = DetailSampling.Render(block, textures, "Detail", 0, strokeFrame, default);
+        check(Math.Abs(StrokeWeight(insetInk, 1) - mainWeight) < .01, "The composited detail tile preserves silhouette weight after downsampling");
         var guidePixels = new ViewPixels(160, 40, new byte[160 * 40], Enumerable.Repeat(-1, 160 * 40).ToArray());
         for (int y = 0; y < 40; y++)
             for (int x = 70; x < 80; x++)

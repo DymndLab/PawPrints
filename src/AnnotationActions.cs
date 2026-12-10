@@ -18,7 +18,7 @@ public sealed partial class BlueprintMod
     static RenderScene? flagnoteScene;
     static string flagnoteError = "";
     static bool CanEditAnnotations => CanEditAnnotationState(false);
-    static bool CanEditAnnotationState(bool allowArmedText) => !choosingProjectionSource && referenceViewPick == null && groupDrag == null && pendingPrimaryDelete < 0 && !newDrawingDialog && (!placingText || allowArmedText && textBoxStart == null) && !exportSetupOpen && !viewSizeDialog && textDraft == null && dragText == null && !GhostActive && viewDraft == null && dragView == null && specDraft == null && dragSpec == null && !poseDialog && !busy && document != null && sheet?.Options == Options && dragKitten == null && dragHeight == null && dragLabel == null && pendingLabel == null && flagnotePlacement == null && !panning && !DetailGesture;
+    static bool CanEditAnnotationState(bool allowArmedText) => namingDocument == null && !CircularGesture && shelfDraft == null && namingShelf == null && !choosingProjectionSource && sourceViewPick == null && groupDrag == null && pendingPrimaryDelete < 0 && !newDrawingDialog && (!placingText || allowArmedText && textBoxStart == null) && !exportSetupOpen && !viewSizeDialog && textDraft == null && dragText == null && !GhostActive && viewDraft == null && dragView == null && specDraft == null && dragSpec == null && !poseDialog && !busy && document != null && sheet?.Options == Options && dragKitten == null && dragHeight == null && dragLabel == null && pendingLabel == null && flagnotePlacement == null && !panning && !DetailGesture;
 
 
     static void DeleteAnnotation(int id)
@@ -90,6 +90,7 @@ public sealed partial class BlueprintMod
     // Snapshot the target at key press; process it on the UI thread's toolbar pass.
     static void RequestAnnotationEdit(int edit)
     {
+        requestedShelfDelete = selectedShelf;
         requestedEdit = edit;
         requestedHeightDelete = selectedHeight;
         requestedTableDelete = selectedTable;
@@ -243,6 +244,7 @@ public sealed partial class BlueprintMod
                 }
                 if (partMenuView >= 1000 && document.Details.FirstOrDefault(d => d.ViewId == partMenuView) is { } detail)
                 {
+                    DrawDetailBorderAction(detail);
                     if (ImGui.MenuItem("Edit exploded view..."u8))
                     {
                         BeginDetail(detail.Scope, detail.Id);
@@ -365,7 +367,7 @@ public sealed partial class BlueprintMod
                 noteText.EvaluateLength();
                 if (ImGui.IsItemHovered())
                     PrintUiText.Tooltip("Leader positioned. Enter custom text to finish.");
-                bool valid = AnnotationText.Clean(noteText.ToString()).Length > 0;
+                bool valid = !string.IsNullOrWhiteSpace(noteText.ToString());
                 if (entered && !valid)
                     flagnoteError = "Enter custom text to finish.";
                 else if (valid && flagnoteError == "Enter custom text to finish.")
@@ -402,7 +404,9 @@ public sealed partial class BlueprintMod
             requestedEdit = 0;
             if (edit == 1)
             {
-                if (requestedTableDelete >= 0)
+                if (document?.Scene.Shelves.FirstOrDefault(s => s.Id == requestedShelfDelete) is {} shelf)
+                    ApplyShelf(shelf, true);
+                else if (requestedTableDelete >= 0)
                     DeleteTable(requestedTableDelete);
                 else if (requestedHeightDelete >= 0)
                     DeleteHeight(requestedHeightDelete);
@@ -425,10 +429,12 @@ public sealed partial class BlueprintMod
                 UndoAnnotations(edit == 3);
         }
         ImGui.BeginDisabled(!CanEditAnnotations);
-        ImGui.BeginDisabled(selectedLabel < 0 && selectedDetail < 0 && selectedSpec < 0 && selectedText < 0 && selectedKitten < 0 && selectedCanvasView < 0 && selectedHeight < 0 && selectedTable < 0);
+        ImGui.BeginDisabled(document?.Scene.Shelves.Any(s => s.Id == selectedShelf) != true && selectedLabel < 0 && selectedDetail < 0 && selectedSpec < 0 && selectedText < 0 && selectedKitten < 0 && selectedCanvasView < 0 && selectedHeight < 0 && selectedTable < 0);
         if (ImGui.Button(selectedHeight >= 0 ? "Delete dimension" : selectedCanvasView >= 0 ? "Delete view" : "Delete selected"))
         {
-            if (selectedTable >= 0)
+            if (document?.Scene.Shelves.FirstOrDefault(s => s.Id == selectedShelf) is {} shelf)
+                ApplyShelf(shelf, true);
+            else if (selectedTable >= 0)
                 DeleteTable(selectedTable);
             else if (selectedHeight >= 0)
                 DeleteHeight(selectedHeight);

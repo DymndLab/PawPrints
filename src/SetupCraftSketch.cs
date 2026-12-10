@@ -14,6 +14,24 @@ sealed class SetupCraftSketch(List<Vector3[]> primitives)
     public sealed record Outline(Vector2[][] Faces, Vector2 Center, Vector2 Size);
     readonly Dictionary<(ViewAxes, bool), Outline> cache = new();
 
+    public static SetupCraftSketch FromDrawing(PoseSource craft)
+    {
+        var samples = new List<Vector3[]>();
+        var meshes = craft.Assembly.Geometry.Meshes;
+        int count = Math.Min(craft.ExteriorCount, 512);
+        for (int i = 0; i < count; i++)
+        {
+            var mesh = meshes[(int)((long)i * (craft.ExteriorCount - 1) / Math.Max(1, count - 1))];
+            int n = Math.Min(mesh.VertexCount, 48);
+            if (n < 3) continue;
+            var points = new Vector3[n];
+            for (int j = 0; j < n; j++)
+                points[j] = mesh.PointAt((int)((long)j * (mesh.VertexCount - 1) / (n - 1))).World;
+            samples.Add(points);
+        }
+        return new(samples);
+    }
+
     public static SetupCraftSketch? Read(PartTree tree)
     {
         if (tree.Parts.Length > 512) return null;

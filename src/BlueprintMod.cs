@@ -71,7 +71,7 @@ public sealed partial class BlueprintMod
     static string progress = "";
     static string? exportFolder;
     static bool busy => pendingScan != null || renderTask != null || saveTask != null || logoTask != null || exportFolderTask != null;
-    static PrintOptions Options => new(view, theme, grid, archivalWear > 0, emphasis switch { 1 => 5, 2 => 10, _ => 0 }, layout, visibleViews, captions, partsTable, flagTable, drawingSize, pageOrientation, pageAspect, brand, TitleData, arrangement, boxLayout, drawingPlacement, zones, customWidth, customHeight, archivalWear, outputTarget == 0 ? DrawingOutput.DesktopBackground : DrawingOutput.Image, FreeLayout: true, TitleBlockVisible: titleBlockVisible, WearSeed: sheet?.Options.WearSeed ?? 0, ProjectionAngle: CurrentProjectionAngle);
+    static PrintOptions Options => new(view, theme, grid, archivalWear > 0, emphasis switch { 1 => 5, 2 => 10, _ => 0 }, layout, visibleViews, captions, partsTable, flagTable, drawingSize, pageOrientation, pageAspect, brand, TitleData, arrangement, boxLayout, drawingPlacement, zones, customWidth, customHeight, archivalWear, outputTarget == 0 ? DrawingOutput.DesktopBackground : DrawingOutput.Image, FreeLayout: true, TitleBlockVisible: titleBlockVisible, WearSeed: sheet?.Options.WearSeed ?? 0, ProjectionAngle: CurrentProjectionAngle) { WallpaperIcons = outputTarget == 0 ? wallpaperIcons : null, WallpaperInsets = outputTarget == 0 ? wallpaperInsets : default, FrontDirection = frontDirection, LabelPercent = labelPercent, CaptionPercent = captionPercent, TitlePercent = titlePercent };
 
 
 
@@ -119,6 +119,7 @@ public sealed partial class BlueprintMod
     {
         CloseDrawingReports();
         DiscardDrawingDraft();
+        SelectTutorial(null);
         ReleaseSetupPaper();
         enabled = false;
         open = false;
@@ -379,6 +380,7 @@ public sealed partial class BlueprintMod
                     printStyleDirty = false;
                     renderAppliesSettings = false;
                 }
+                frontDirection = result.Options.FrontDirection;
                 drawingPlacement = result.Scene?.Drawing;
                 draftRatio = drawingPlacement?.Ratio ?? 100;
                 partsTable = result.Options.PartsTable;
@@ -627,7 +629,7 @@ public sealed partial class BlueprintMod
                         return;
                     }
                     if (!ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) &&
-                        (choosingProjectionSource || ghostPress != null || groupDrag != null || dragView != null || dragText != null || dragSpec != null || dragKitten != null || dragHeight != null || dragLabel != null || dragDetail != null || dragTable >= 0))
+                        (CircularGesture || shelfDraft != null || choosingProjectionSource || ghostPress != null || groupDrag != null || dragView != null || dragText != null || dragSpec != null || dragKitten != null || dragHeight != null || dragLabel != null || dragDetail != null || dragTable >= 0))
                         CancelPlacement();
                     DuringAutomaticDrawing(() => TryAutoRefresh(editor));
                     DrawWorkspaceHeader(editor);

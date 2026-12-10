@@ -31,6 +31,7 @@ static class PreviewUpdates
     {
         var fresh = BlankDrawing.Create(previous.Title, options, token, composeWear: false);
         var scene = previous.Scene!.WithBase(fresh.Rgb, fresh.Options, fresh.Scene!.BaseLettering);
+        scene = scene.WithShelves(scene.Shelves.Select(s => s.Fit(fresh.Options)).ToArray());
         return AnnotationPainting.Compose(fresh with { Scene = scene }, previous.Labels, token);
     }
 

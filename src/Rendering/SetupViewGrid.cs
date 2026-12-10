@@ -240,7 +240,7 @@ sealed record SetupViewGrid(int Columns, int Rows, int Angle, int? Primary, Immu
         {
             bool member = group.HasValue && Linked(slot);
             var roll = Projection(slot);
-            var box = new Box((slot.Cell % Columns + .04f) / Columns, (slot.Cell / Columns + .04f) / Rows, .92f / Columns, .92f / Rows);
+            var box = new Box((float)(slot.Cell % Columns) / Columns, (float)(slot.Cell / Columns) / Rows, 1f / Columns, 1f / Rows);
             return new ViewDefinition(Id(slot.Camera), slot.Camera == 8 ? 4 : slot.Camera, box, 100,
                 Parent: member && slot.Camera != Primary ? group : null, Group: member ? group : null,
                 Exploded: slot.Camera == 8, Axes: slot.Axes ?? roll?.Axes, Alignment: roll?.Alignment ?? 0,

@@ -25,6 +25,22 @@ static class PrintScale
 
     public static string Paper(PrintOptions options) => options.Page.Width > options.Page.Height ? "11 x 8 in" : "8 x 11 in";
 
+    public static float PlacementRatio(double minimumRatio)
+    {
+        double ratio = Math.Max(10, 5 * Math.Ceiling(minimumRatio / 5));
+        if (!double.IsFinite(ratio) || ratio > 1000000)
+            throw new InvalidOperationException("This view is too large for its placement cell.");
+        return (float)ratio;
+    }
+
+    public static float PlacementRatio(System.Numerics.Vector2 extent, float width, float height, PrintOptions options)
+    {
+        // Projection tiles include 16 paper pixels of padding on each side.
+        double minimum = Density(options) * Math.Max(extent.X / Math.Max(1d, Math.Floor(width) - 32),
+            extent.Y / Math.Max(1d, Math.Floor(height) - 32));
+        return PlacementRatio(minimum);
+    }
+
     public static float FitScale(float maximum, PrintOptions options)
     {
         if (!float.IsFinite(maximum) || maximum <= 0)

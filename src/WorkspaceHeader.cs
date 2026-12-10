@@ -10,6 +10,7 @@ public sealed partial class BlueprintMod
         CancelScan("cancelled");
         CancelMemoryQuestion("cancelled");
         CloseDiagnosticDialogs();
+        SelectTutorial(null);
         ClearSetupGesture();
         ReleaseSetupSketch();
         ReleaseSetupPaper();
@@ -25,10 +26,13 @@ public sealed partial class BlueprintMod
         captureFailureMessage = null;
         open = false;
         workspaceEditor = null;
+        activeSettingsTab = null;
+        applyOnTabChange = false;
         annotationKeysActive = spaceHeld = panning = false;
         viewSizeDialog = false;
         exportSetupOpen = false;
         projectsToOpen = null;
+        namingDocument = null;
         drawingNeedingVehicle = null;
         loadingDrawingTree = null;
         CancelPlacement();
@@ -37,8 +41,8 @@ public sealed partial class BlueprintMod
     static void DrawWorkspaceHeader(VehicleEditor editor)
     {
         ImGui.Text("PawPrints");
-        string[] actions = ["Generate PawPrint", "Save PNG", "View exported drawings", PrintUiStyle.ReturnToVehicleLabel];
-        float width = actions.Concat(new[] { "New drawing...", "Save Drawing", "Open Drawing..." }).Sum(label => ImGui.CalcTextSize(label).X + 28);
+        string[] actions = ["Generate PawPrint", "Export PNG", "View exported drawings", PrintUiStyle.ReturnToVehicleLabel];
+        float width = actions.Concat(new[] { "New drawing...", "Save Drawing", "Save As...", "Open Drawing...", "Tutorials" }).Sum(label => ImGui.CalcTextSize(label).X + 28);
         if (ImGui.GetContentRegionAvail().X > width + 120)
         {
             ImGui.SameLine();
@@ -56,7 +60,7 @@ public sealed partial class BlueprintMod
         Next(actions[1]);
         string? exportBlock = ExportRefreshBlock;
         ImGui.BeginDisabled(sheet == null || !PrintIsCurrent || exportBlock != null);
-        if (PrintUiStyle.PrimaryButton("Save PNG"))
+        if (PrintUiStyle.PrimaryButton("Export PNG"))
             Save();
         PrintUiStyle.ShowUnavailableCursor(ControlsLocked || sheet == null || !PrintIsCurrent || exportBlock != null);
         if (exportBlock != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -65,10 +69,19 @@ public sealed partial class BlueprintMod
         ImGui.EndDisabled();
         Next("Save Drawing");
         ImGui.BeginDisabled(ControlsLocked || sheet == null || !PrintIsCurrent || exportBlock != null);
-        if (ImGui.Button("Save Drawing")) SaveDrawingProject();
+        if (ImGui.Button("Save Drawing"))
+        {
+            if (HasDrawingFilename) SaveDrawingProject();
+            else BeginDrawingName();
+        }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             PrintUiText.Tooltip(exportBlock ?? "Save the editable drawing in this profile.");
+        Next("Save As...");
+        ImGui.BeginDisabled(ControlsLocked || sheet == null || !PrintIsCurrent || exportBlock != null);
+        if (ImGui.Button("Save As...")) BeginDrawingName();
+        ImGui.EndDisabled();
+        if (!newDrawingDialog && projectsToOpen == null) DrawDrawingNameDialog();
         Next("Open Drawing...");
         ImGui.BeginDisabled(ControlsLocked);
         if (ImGui.Button("Open Drawing...")) RequestOpenDrawing();
@@ -87,6 +100,9 @@ public sealed partial class BlueprintMod
         if (ImGui.IsItemHovered())
             PrintUiText.Tooltip("Open the folder containing your exported PNG drawings.");
         ImGui.EndDisabled();
+        Next("Tutorials");
+        if (ImGui.Button("Tutorials")) OpenTutorials();
+        DrawTutorialWindow();
         Next(actions[3]);
         if (PrintUiStyle.ReturnToVehicleButton(textDraft != null || pendingLabel != null || flagnotePlacement != null || GhostActive || DetailGesture))
             CloseExport();

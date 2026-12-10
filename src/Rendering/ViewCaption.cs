@@ -9,10 +9,11 @@ static class ViewCaption
     // Position captions relative to visible craft bounds within their layout slot.
     public static (Box Bounds, int FontSize) Place(ViewRegion view, Box occupied, int size = DefaultSize)
     {
-        int font = Math.Min(Math.Clamp(size, 20, MaxSize), Math.Max(12, (int)((view.Bounds.Width - 24) / Math.Max(1, view.Name.Length * .62f))));
+        int font = Math.Clamp(size, 20, MaxSize);
         float width = view.Name.Length * NativeText.MonoWidth(font) + 6;
-        float x = Math.Clamp(occupied.Center.X - width / 2, view.Bounds.X, Math.Max(view.Bounds.X, view.Bounds.Right - width));
-        return (new((int)x, (int)occupied.Bottom + 18, width, font + 8), font);
+        float x = width > view.Bounds.Width ? view.Bounds.Center.X - width / 2
+            : Math.Clamp(occupied.Center.X - width / 2, view.Bounds.X, view.Bounds.Right - width);
+        return (new(MathF.Floor(x), MathF.Floor(occupied.Bottom) + 18, width, font + 8), font);
     }
 
     public static ViewCaptionMark Resize(ViewCaptionMark mark, ViewRegion view, int size)

@@ -7,11 +7,27 @@ sealed record TextRun(string Text, int X, int Y, int Height, Vector3 Color, bool
 sealed record PrintOptions(int View = 0, int Theme = 0, bool Grid = true, bool Archive = false, int Emphasis = 10, int Layout = 0, int VisibleViews = 15, bool Captions = true,
     bool PartsTable = false, bool FlagTable = false, int DrawingSize = 0, int Orientation = 0, int Aspect = 0, int Brand = 0, TitleBlockData? TitleBlock = null, int Arrangement = 0, FixedViewLayout? Boxes = null, DrawingPlacement? Drawing = null, bool Zones = true, int CustomWidth = 2560, int CustomHeight = 1440, int WearLevel = 3, DrawingOutput OutputTarget = DrawingOutput.Image, bool FreeLayout = false, bool TitleBlockVisible = true, uint WearSeed = 0, int? ProjectionAngle = null)
 {
+    public DesktopIcons? WallpaperIcons { get; init; }
+    public DesktopInsets WallpaperInsets { get; init; }
+    internal PageSize ContentOutput => Orientation == 3 && OutputTarget == DrawingOutput.DesktopBackground
+        ? WallpaperInsets.Content(OutputPage) : OutputPage;
+    public int FrontDirection { get; init; } = 1;
+    public int LabelPercent { get; init; } = 100;
+    public int CaptionPercent { get; init; } = 100;
+    public int TitlePercent { get; init; } = 100;
+    internal bool SamePaper(PrintOptions other) =>
+        OutputPage == other.OutputPage && WallpaperInsets == other.WallpaperInsets;
+    internal int ScaleFont => 15 * CaptionPercent / 100;
+    internal int ViewCaptionFont => ViewCaption.DefaultSize * CaptionPercent / 100;
+    // Saved drawings keep their original proportions until the user changes a size.
+    internal static int PercentForHeight(int reference, int pixels) =>
+        Math.Clamp((pixels * 100 + reference - 1) / reference, 75, 160);
+
     // Earlier editable drawings recorded the convention only on projected children.
     internal int DrawingAngle => ProjectionAngle ?? Drawing?.Views.FirstOrDefault(v => v.Parent != null && (v.RollDirection >= 0 || v.Alignment != 0))?.ProjectionAngle ?? 3;
 
     // Set only on the detached final render. Editable projects store Normal options.
-    public PageSize Page => Orientation == 3 ? PageSize.Workspace(CustomWidth, CustomHeight) : PageSize.From(Orientation, Aspect);
+    public PageSize Page => Orientation == 3 ? PageSize.Workspace(ContentOutput.Width, ContentOutput.Height) : PageSize.From(Orientation, Aspect);
     public PageSize OutputPage => Orientation == 3 ? PageSize.Custom(CustomWidth, CustomHeight) : Page;
 }
 sealed record ViewInk(Box Bounds, int Width, int Height, byte[] Pixels, int ViewId = -1, int[]? MeshOwners = null, int[]? MeshParts = null);
@@ -78,11 +94,12 @@ sealed partial class BlueprintRenderer
 
     void DrawCraftInk(Action<int, int, float> put)
     {
-        ReadOnlySpan<int> neighbors = stackalloc[] { -1, 1, -W, W };
-        for (int y = 1; y < H - 1; y++)
+        int rowStep = W * sampleRate;
+        ReadOnlySpan<int> neighbors = stackalloc[] { -sampleRate, sampleRate, -rowStep, rowStep };
+        for (int y = sampleRate; y < H - sampleRate; y++)
         {
             cancellation.ThrowIfCancellationRequested();
-            for (int x = 1; x < W - 1; x++)
+            for (int x = sampleRate; x < W - sampleRate; x++)
             {
                 int q = y * W + x, id = face[q];
                 float line = 0;
@@ -106,7 +123,7 @@ sealed partial class BlueprintRenderer
                         line = Math.Max(line, HatchInk(q, x, y, 5));
                     }
                 }
-                float neighbor = Math.Max(Math.Max(structuralLines[q - 1], structuralLines[q + 1]), Math.Max(structuralLines[q - W], structuralLines[q + W]));
+                float neighbor = Math.Max(Math.Max(structuralLines[q - sampleRate], structuralLines[q + sampleRate]), Math.Max(structuralLines[q - rowStep], structuralLines[q + rowStep]));
                 put(x, y, Math.Max(line, neighbor * .3f));
             }
         }
@@ -198,31 +215,13 @@ sealed class Canvas
         int left, int top, int right, int bottom, int originX = 0, int originY = 0, int stride = 0)
     {
         if (stride == 0) stride = width;
-        var zones = SheetZones.Count(options);
-        var gx = SheetZones.GridAxis(width, zones.Columns);
-        var gy = SheetZones.GridAxis(height, zones.Rows);
-        float wear = options.Archive ? MathF.Pow(Math.Clamp(options.WearLevel, 0, 5) / 5f, 1.7f) : 0;
-        var texture = wear > 0 ? new PaperWear(width, height, wear, paper, options.TitleBlock?.Title) : null;
+        var surface = new SheetPaper(width, height, paper, ink, options);
         for (int y = top; y < bottom; y++)
         {
-            var wearRow = texture?.AtRow(y);
+            var row = surface.AtRow(y);
             for (int x = left; x < right; x++)
             {
-                uint noise = unchecked((uint)(x * 374761393 + y * 668265263));
-                noise = (noise ^ (noise >> 13)) * 1274126177;
-                float grain = ((noise & 255) / 255f - .5f) * (.6f + 1.4f * wear);
-                var color = paper + (wearRow?.At(x) ?? Vector3.Zero) + new Vector3(grain);
-                float rule = 0;
-                int gridLine = Math.Max(gx[x], gy[y]);
-                if (options.Grid && gridLine > 0)
-                {
-                    rule = .07f;
-                    if (options.Emphasis >= 5 && gridLine >= 5)
-                        rule = .11f;
-                    if (options.Emphasis == 10 && gridLine == 10)
-                        rule = .16f;
-                }
-                color = Vector3.Lerp(color, ink, rule);
+                var color = row.At(x);
                 int q = ((y - originY) * stride + x - originX) * 3;
                 pixels[q] = (byte)Math.Clamp(color.X, 0, 255);
                 pixels[q + 1] = (byte)Math.Clamp(color.Y, 0, 255);

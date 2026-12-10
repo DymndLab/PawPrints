@@ -72,8 +72,13 @@ public sealed partial class BlueprintMod
             if (DrawingHasUnsavedChanges)
             {
                 ImGui.BeginDisabled(!PrintIsCurrent || ExportRefreshBlock != null);
-                if (PrintUiStyle.PrimaryButton("Save and continue")) saved = SaveDrawingProject();
+                if (PrintUiStyle.PrimaryButton("Save and continue"))
+                {
+                    if (HasDrawingFilename) saved = SaveDrawingProject();
+                    else BeginDrawingName();
+                }
                 ImGui.EndDisabled();
+                saved |= DrawDrawingNameDialog();
                 ImGui.SameLine();
             }
             if (ImGui.Button(DrawingHasUnsavedChanges ? "Continue without saving" : "Create new drawing") || saved)

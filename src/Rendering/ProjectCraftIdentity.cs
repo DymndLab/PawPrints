@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Blueprint.Rendering;
 
-sealed record ProjectPartAddress(uint Part, string Template, string Key);
+sealed record ProjectPartAddress(uint Part, string Template, string Key, bool UniqueAtSave = false);
 sealed record ProjectLabelAddress(int LabelPart, uint Part, bool DetailOnly);
 sealed record ProjectVehicleIdentity(string Fingerprint, ProjectPartAddress[] Parts, ProjectLabelAddress[] Labels);
 sealed class DrawingVehicleMismatch(string message) : InvalidOperationException(message);
@@ -118,8 +118,9 @@ static class ProjectCraftIdentity
             var part = labelParts[id];
             return new ProjectLabelAddress(id, part.NodeId ?? throw new InvalidDataException("A label has no vehicle part identity."), part.DetailOnly);
         }).ToArray();
+        var repeated = addresses.Keys.Values.GroupBy(key => key).Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet();
         var parts = References(content, labels).Distinct().Order().Select(id =>
-            new ProjectPartAddress(id, byId[id].TemplateId, addresses.Keys[id])).ToArray();
+            new ProjectPartAddress(id, byId[id].TemplateId, addresses.Keys[id], !repeated.Contains(addresses.Keys[id]))).ToArray();
         return new(addresses.Fingerprint, parts, labels);
     }
 
@@ -155,7 +156,7 @@ static class ProjectCraftIdentity
     }
 
     public static (DrawingContent Content, ProjectLabelAddress[] Labels) Rebind(DrawingContent content,
-        ProjectVehicleIdentity identity, SourceBinding saved, PoseSource source)
+        ProjectVehicleIdentity identity, SourceBinding saved, PoseSource source, bool matchEdited = false)
     {
         var assembly = source.Assembly;
         var topology = assembly.Topology ?? throw new InvalidDataException("Vehicle attachment identity is unavailable.");
@@ -174,7 +175,11 @@ static class ProjectCraftIdentity
         {
             var addresses = Address(assembly);
             if (addresses.Fingerprint != identity.Fingerprint)
-                throw new DrawingVehicleMismatch("The loaded vehicle differs from the saved assembly.");
+            {
+                if (!matchEdited) throw new DrawingVehicleMismatch("The loaded vehicle differs from the saved assembly.");
+                if (identity.Parts.Any(part => !part.UniqueAtSave))
+                    throw new InvalidOperationException("A saved part lacks a verified unique address. Open this drawing with its original vehicle and save it again before matching an edited vehicle.");
+            }
             var byAddress = addresses.Keys.ToLookup(p => p.Value, p => p.Key, StringComparer.Ordinal);
             var templates = assembly.Nodes.ToDictionary(n => n.Id, n => n.TemplateId);
             var claimed = new HashSet<uint>();

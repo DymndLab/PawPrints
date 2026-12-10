@@ -38,6 +38,19 @@ static class CanvasObjects
         return ProjectionGroups.Bounds((ink.Length > 0 ? ink : [view.Bounds]).Concat(s.Captions.Where(c => c.ViewId == item.Id).Select(c => c.Bounds)));
     }
 
+    public static DrawingObject? PickDetailBackground(RenderScene scene, Vector2 point)
+    {
+        foreach (var tile in scene.Details.Reverse())
+        {
+            if (tile.Definition.Magnification is not { } lens || tile.Definition.SourceIssue != DetailSourceIssue.None) continue;
+            var box = tile.Definition.Bounds;
+            var center = new Vector2((int)box.X + 12 + tile.Frame.Width * .5f, (int)box.Y + 12 + tile.Frame.Height * .5f);
+            if (Vector2.Distance(point, center) <= lens.Radius * tile.Frame.Scale)
+                return new(DrawingObjectKind.View, tile.Definition.ViewId);
+        }
+        return null;
+    }
+
     public static DrawingObject? Pick(Sheet sheet, RenderScene s, PartLabel[] labels, Vector2 point, float tolerance, DrawingObject? selected = null)
     {
         if (selected is { Kind: DrawingObjectKind.View, Id: >= 1000 } detailSelection &&

@@ -58,7 +58,7 @@ static class StartupChecks
 
             var optionsForGrid = options with { ProjectionAngle = angle, Captions = false, PartsTable = false, FlagTable = false };
             var sheet = StarterDrawings.Render(source, geometry, "Snap grid", optionsForGrid, [], saved, true, default);
-            var work = PageLayout.Drawing(optionsForGrid);
+            var work = PageLayout.TemplateArea(optionsForGrid);
             var page = optionsForGrid.Page;
             var drawing = sheet.Scene!.Drawing!;
             check(target.Slots.All(s =>
@@ -267,6 +267,24 @@ static class StartupChecks
             "Orthographic starter has exactly three linked views sharing a fitted scale");
         var isoExploded = StarterDrawings.Render(source, geometry, "Fixture", blank.Options, [],
             StarterDrawings.All[2].Template, true, default);
+        check(PrintScale.PlacementRatio(0.1) == 10 && PrintScale.PlacementRatio(10) == 10 &&
+            PrintScale.PlacementRatio(10.001) == 15 && PrintScale.PlacementRatio(20.001) == 25,
+            "Initial placement selects the first fitting denominator in steps of five, including exact fits");
+        foreach (var tables in new[] { (false, false), (true, false), (false, true), (true, true) })
+        {
+            var gridOptions = blank.Options with { PartsTable = tables.Item1, FlagTable = tables.Item2 };
+            var grid = SetupViewGrid.Empty(3).Arrange([1], 2, 2, 3, 1)!;
+            var sparse = StarterDrawings.Render(source, geometry, "Sparse grid", gridOptions, [], grid.ToTemplate(), true, default);
+            var cell = PageLayout.TemplateArea(gridOptions);
+            var frame = sparse.Scene!.Views.Single().Frame!;
+            var cellRatio = ProjectionGroups.Ratio(sparse.Scene.Drawing!, sparse.Scene.Drawing!.Views.Single().Id);
+            var extent = frame.ContentExtent!.Value;
+            float width = MathF.Floor(cell.Width / 2) - 32;
+            float height = MathF.Floor(cell.Height / 2 - (gridOptions.Captions ? ViewCaption.Band : 0)) - 32;
+            check(cellRatio >= 10 && cellRatio % 5 == 0 && extent.X <= width && extent.Y <= height &&
+                (cellRatio == 10 || extent.X * cellRatio / (cellRatio - 5) > width || extent.Y * cellRatio / (cellRatio - 5) > height),
+                $"One occupied 2x2 cell gets its largest fitting stepped scale with parts={tables.Item1}, flags={tables.Item2}");
+        }
         check(isoExploded.Scene!.Drawing!.Views is [{ Camera: 4, Parent: null }] &&
             isoExploded.Details is [{ Scope: 1 }] && isoExploded.PoseMain != null,
             "ISO plus Exploded starts one standalone ISO and a whole-craft detail");

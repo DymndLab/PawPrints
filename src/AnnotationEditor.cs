@@ -14,10 +14,12 @@ public sealed partial class BlueprintMod
     static readonly string[] LineNames = ["Dotted", "Dashed", "Solid"];
     static readonly string[] FitNames = ["Fit page", "Fit width", "Actual pixels"];
     static int defaultLine, defaultTip, placeKind, previewFit, pageOrientation = 3, pageAspect, brand = 2;
-    static readonly ImInputString noteText = new(512);
+    static ImInputString? noteBuffer;
+    static ImInputString noteText => noteBuffer ??= new(DrawingSchemas.MaxBytes + 1);
     static int selectedLabel = -1;
     static bool pickingPartTool;
-    static readonly ImInputString labelText = new(512);
+    static ImInputString? labelBuffer;
+    static ImInputString labelText => labelBuffer ??= new(DrawingSchemas.MaxBytes + 1);
     static bool composingLabels;
     static PartLabel? dragLabel, pendingLabel;
     static Vec dragOffset;
@@ -29,9 +31,11 @@ public sealed partial class BlueprintMod
 
     static void CancelPlacement()
     {
+        detailParent = null;
+        ResetShelfInteraction();
         selectedPlacedWear = null;
         activePlaceTool = PlaceTool.None;
-        referenceViewPick = null;
+        sourceViewPick = null;
         pickingPartTool = false;
         choosingProjectionSource = false;
         groupDrag = null;
@@ -88,7 +92,7 @@ public sealed partial class BlueprintMod
     {
         if (busy || sheet == null || document == null)
             return;
-        bool changedPose = !sheet.Scene!.Poses.SequenceEqual(document.Scene.Poses) || sheet.Scene.Drawing != document.Scene.Drawing || sheet.Options.OutputPage != document.Scene.Options.OutputPage;
+        bool changedPose = !sheet.Scene!.Poses.SequenceEqual(document.Scene.Poses) || sheet.Scene.Drawing != document.Scene.Drawing || !sheet.Options.SamePaper(document.Scene.Options);
         var historyOptions = document.Scene.Options;
         var source = sheet with
         {
@@ -144,7 +148,7 @@ public sealed partial class BlueprintMod
         else
             ReportFailure(reason);
     }
-    static bool ControlsLocked => reviewExport || choosingProjectionSource || referenceViewPick != null || groupDrag != null || pendingPrimaryDelete >= 0 || newDrawingDialog || projectsToOpen != null || placingText || exportSetupOpen || viewSizeDialog || textDraft != null || dragText != null || GhostActive || viewDraft != null || dragView != null || specDraft != null || dragSpec != null || poseDialog || busy || dragKitten != null || dragHeight != null || dragLabel != null || pendingLabel != null || flagnotePlacement != null || DetailGesture;
+    static bool ControlsLocked => namingDocument != null || CircularGesture || shelfDraft != null || namingShelf != null || reviewExport || choosingProjectionSource || sourceViewPick != null || groupDrag != null || pendingPrimaryDelete >= 0 || newDrawingDialog || projectsToOpen != null || placingText || exportSetupOpen || viewSizeDialog || textDraft != null || dragText != null || GhostActive || viewDraft != null || dragView != null || specDraft != null || dragSpec != null || poseDialog || busy || dragKitten != null || dragHeight != null || dragLabel != null || pendingLabel != null || flagnotePlacement != null || DetailGesture;
 
 
     static void DrawControls()
@@ -173,7 +177,42 @@ public sealed partial class BlueprintMod
     }
 
 
-    static string? requestedSettingsTab;
+    static string? requestedSettingsTab, activeSettingsTab;
+    static Guid settingsDocument;
+    static bool applyOnTabChange;
+
+    static void ApplySettingsOnTabChange(string tab)
+    {
+        if (document == null || sheet == null) return;
+        if (settingsDocument != document.Id)
+        {
+            settingsDocument = document.Id;
+            activeSettingsTab = null;
+            applyOnTabChange = false;
+        }
+        if (activeSettingsTab != tab)
+        {
+            applyOnTabChange = activeSettingsTab != null && !PrintIsCurrent &&
+                !(busy && renderAppliesSettings);
+            activeSettingsTab = tab;
+        }
+        if (!applyOnTabChange) return;
+        if (ControlsLocked || ShowingTemplates || memoryQuestion != null) return;
+
+        applyOnTabChange = false;
+        if (PrintIsCurrent) return;
+        DuringAutomaticDrawing(() =>
+        {
+            if (!ValidTitleDates()) return;
+            var desired = Options;
+            if (CraftNeedsRefresh || NeedsCaptureForSettings(desired))
+            {
+                if (workspaceEditor is { } editor) TryGenerate(editor);
+                return;
+            }
+            StartSettingsPreview(desired);
+        });
+    }
 
     static void DrawSettingsTab(string name, Action draw)
     {
@@ -184,6 +223,7 @@ public sealed partial class BlueprintMod
             return;
         if (name != "Place")
             LeavePlaceTab();
+        ApplySettingsOnTabChange(name);
         PrintDiagnostics.State("settings.tab", name);
         try
         {
@@ -198,11 +238,31 @@ public sealed partial class BlueprintMod
     }
 
 
+    static int frontDirection = 1, labelPercent = 100, captionPercent = 100, titlePercent = 100;
+
+    static void DrawFontHeight(string label, int reference, ref int savedPercent)
+    {
+        int height = reference * savedPercent / 100;
+        if (ImGui.SliderInt(label, ref height, reference * 75 / 100, reference * 160 / 100, "%d px",
+            ImGuiSliderFlags.AlwaysClamp))
+            savedPercent = PrintOptions.PercentForHeight(reference, height);
+    }
+
     static void DrawSheetControls()
     {
         ImGui.BeginDisabled(ControlsLocked);
+        DrawDiscardLayoutChanges();
         DrawOutputControls();
-        if (ImGui.Button("Use Template"u8))
+        DrawFrontDirection();
+        if (ImGui.CollapsingHeader("Drawing text size"))
+        {
+            DrawFontHeight("Part labels", AnnotationText.Font, ref labelPercent);
+            DrawFontHeight("View captions", ViewCaption.DefaultSize, ref captionPercent);
+            PrintUiStyle.Help("Caption height on the drawing. Detail letters follow this size and scale lines use smaller lettering.");
+            DrawFontHeight("Title block", CompanyTitleBlock.TitleFont, ref titlePercent);
+            PrintUiStyle.Help("Height of the main title. Other title-block fields scale proportionally and fit their cells.");
+        }
+        if (PrintUiStyle.YellowButton("Use Template"))
             OpenTemplates();
         DrawSaveTemplate();
         ImGui.EndDisabled();
@@ -300,7 +360,7 @@ public sealed partial class BlueprintMod
                     ImGui.InputText("##Label text"u8, labelText);
                     if (ImGui.Button("Apply text"u8))
                     {
-                        string clean = AnnotationText.Clean(labelText.ToString());
+                        string clean = AnnotationText.Clean(labelText.ToString(), selected.FlagNote ? int.MaxValue : 80);
                         if (clean.Length == 0)
                             ReportFailure("Enter a label name.");
                         else
@@ -409,8 +469,8 @@ public sealed partial class BlueprintMod
         float fit = previewFit == 2 ? 1 : Math.Max(.08f, previewFit == 1 ? width / sheet.PixelWidth : Math.Min(width / sheet.PixelWidth, height / sheet.PixelHeight));
         var mouse = ImGui.GetMousePos();
         Vec? zoomScroll = null;
-        bool navigating = spaceHeld || (!ImGui.GetIO().WantTextInput && ImGui.IsKeyDown(ImGuiKey.Space));
-        if (!(viewDraft != null && ImGui.GetIO().KeyShift) && canvasHovered && dragText == null && dragView == null && dragSpec == null && dragKitten == null && dragHeight == null && dragLabel == null && !DetailGesture && !draftHeld && !panning && ImGui.GetIO().MouseWheel != 0)
+        bool navigating = circleResize == null && (spaceHeld || (!ImGui.GetIO().WantTextInput && ImGui.IsKeyDown(ImGuiKey.Space)));
+        if (circleResize == null && !(viewDraft != null && ImGui.GetIO().KeyShift) && canvasHovered && dragText == null && dragView == null && dragSpec == null && dragKitten == null && dragHeight == null && dragLabel == null && !DetailGesture && !draftHeld && !panning && ImGui.GetIO().MouseWheel != 0)
         {
             float next = PreviewNavigation.Zoom(zoom, ImGui.GetIO().MouseWheel);
             var before = ImGui.GetCursorScreenPos();
@@ -458,12 +518,17 @@ public sealed partial class BlueprintMod
         var point = new Vec((mouse.X - origin.X) / factor, (mouse.Y - origin.Y) / factor);
         bool editable = !busy && PrintIsCurrent && document != null;
         bool hovered = ImGui.IsItemHovered();
+        if (DrawCircularPlacement(point, factor, origin, hovered, editable)) return;
+        if (DrawSourceCircleResize(point, factor, origin, hovered, editable)) return;
+        bool shelfOwnsInput = activePlaceTool == PlaceTool.IconShelf || shelfDraft != null ||
+            namingShelf != null || ImGui.IsPopupOpen("Shelf actions");
+        if (shelfOwnsInput && DrawShelfCanvas(point, factor, origin, hovered, editable)) return;
         if (DrawPrintedScaleMenu(point, hovered, editable))
             return;
         if (DrawWearPlacement(point, factor, origin, hovered, editable))
             return;
         if (DrawProjectionSource(point, factor, origin, hovered, editable) ||
-            DrawReferenceSource(point, factor, origin, hovered, editable))
+            DrawPlacementSource(point, factor, origin, hovered, editable))
             return;
         bool canvasPaneHovered = ImGui.IsWindowHovered();
         if (DrawGroupResize(point, factor, origin, hovered || canvasPaneHovered, editable))
@@ -489,6 +554,11 @@ public sealed partial class BlueprintMod
         if (DrawReferenceMenu(editable))
             return;
         canvasTarget = document == null ? null : CanvasObjects.Pick(sheet, document.Scene, document.Labels, point, 5 / factor, listedObject);
+        if (canvasTarget == null && editable && hovered && !ControlsLocked && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
+            canvasTarget = CanvasObjects.PickDetailBackground(document!.Scene, point);
+        // A shelf spans empty paper. Give drawing ink and captions first pick
+        // when starting a gesture; an active shelf drag keeps its pointer.
+        if (!shelfOwnsInput && DrawShelfCanvas(point, factor, origin, hovered && canvasTarget == null, editable)) return;
         if (DrawLabelMenu(hovered, editable))
             return;
         if (editable && hovered && pickingPartTool && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
@@ -715,7 +785,7 @@ public sealed partial class BlueprintMod
             var start = AnnotationText.TextOrigin(label, box, part);
             var lines = AnnotationText.Lines(label);
             for (int i = 0; i < lines.Length; i++)
-                draw.AddText(ImGui.GetFont(), AnnotationText.Font * factor, ToScreen(start + new Vec(0, i * AnnotationText.Leading)), color, lines[i]);
+                draw.AddText(ImGui.GetFont(), label.FontSize * factor, ToScreen(start + new Vec(0, i * label.LineHeight)), color, lines[i]);
             if (route != null)
             {
                 draw.AddLine(ToScreen(route.Start), ToScreen(route.End), color, 1);

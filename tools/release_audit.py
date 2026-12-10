@@ -19,6 +19,23 @@ from acceptance import validate_release_archive
 ROOT = Path(__file__).resolve().parents[1]
 # Reviewed public artwork only; other generated/exported images stay private.
 APPROVED_ARTWORK = {
+    "assets/tutorials/01-primary.clip": "9e29173a98a51df47ab68ca39c54b95c808fe0deda869cdf33c7bc2603825b23",
+    "assets/tutorials/02-scale.clip": "84c8980d0cd2dc5d28eae262b22b8cf07b9a88be8329592f85eed184431ac95c",
+    "assets/tutorials/03-label.clip": "7454f2cb0b26aea978be0ca4a02110efc939d6787652ed602ed46efb822e2d34",
+    "assets/tutorials/04-flagnote.clip": "2d143274a1eb60ab0b92a5312c99fc68228a4fbbcc3f2c6d390e92088c29a920",
+    "assets/tutorials/05-height.clip": "89ff0e741d7d3e5cfb015d1ed80b1d20f52df646baeb34a4064dabd0dc48607a",
+    "assets/tutorials/06-kitten.clip": "a7f0dcaf100d53d9de94b97756c0e59535fdd6558376dcd0f6c3733ad00241d1",
+    "assets/tutorials/07-exploded-typed.clip": "923949170d69398e9cdcabdc2eb45f9dead440c459b4dc2d6974dd03b7d1b22a",
+    "assets/tutorials/08-grid.clip": "aab2571fe7ed7b8f9613b0d97221945cf107d70de959b9ee7b26e313e57b952c",
+    "assets/tutorials/09-pose.clip": "08e7fb862ffb5e556317ea7570c17f0479439f907c90695bc3a17a26867e3f85",
+    "assets/tutorials/10-spacing.clip": "83fa79ddebccaa22349a6dfb0b17e73ac4918cbf76af0b2b918aa95b4d944bd7",
+    "assets/tutorials/orthographic-views.clip": "6e62846847eb84b093092a79f8c46519a777f1bc0b7c347367e0af24be0fc969",
+    "assets/tutorials/projections.clip": "619baa1ad80e772da93936fa7e3137260d67ebca42ba45798ec416dc3472e4a0",
+    "assets/tutorials/detail-source.clip": "7e66890e7a0f1d6a46cf371d0937fa19f1bcd769d9b94d967f8b04160345fd2d",
+    "assets/tutorials/icon-grid-limits.clip": "8b98a635fdba30653599315e4b3ca1a61deb8789ce2b8c1f181207ca4790a902",
+    "assets/tutorials/icon-grid-offset.clip": "7479e7d3d83e2129843d7d0261a955758391b97a7e40b456cda8c484e69c8594",
+    "assets/tutorials/icon-grid-spacing.clip": "f96d66e812ff69f02beb7f9d0d5f98cf20409b740346d48a2d60dcd83bbfa4f2",
+    "assets/tutorials/preview-icon-size.clip": "b66eae5cd0b3a6739654731f00e71c1cdd997cc1f18310a7a4039921afb3c54f",
     "assets/wear/coffee.rgba.z": "9e7a123e19f1d5ef742021f9ba2a420774fbb3bfe2cb1ffe6ffed52bbd82f7c3",
     "assets/wear/hook.rgba.z": "0c2cf19a32385243a08ac6bdd58b790dea2cee3e78988f03aa7e3fb4e1e8b988",
     "assets/wear/jog.rgba.z": "361666e58d0048ccc720e89dfd58fdaf91a6beaaf4efe319f7a0bbd10a54d4fd",

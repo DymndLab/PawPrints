@@ -8,30 +8,46 @@ The shared candidate exported a 1,729-part station with 3.84 million captured tr
 
 ## Craft updates and drawing recovery
 
-Explore reopening structurally edited craft across sessions when saved part references can be reconciled explicitly.
+The 0.6.6-local.1 preview offers an explicit match against an edited vehicle. It checks saved part addresses, attachment cuts and engine references before replacing the current drawing. A referenced part must have a unique address on both vehicles. Earlier files can acquire that evidence by opening and saving them with their original vehicle.
 
 ## Naming editable drawings
 
-On the first **Save Drawing**, let the player name the `.pawprint` file, with the drawing title prefilled. Later saves update that file with one click. Add **Save As** to save a separately named copy, and show the chosen filename in **Open Drawing**.
+In 0.6.6-local.1, the first **Save Drawing** suggests the drawing title. Later saves update the named file. **Save As** creates a separate copy and **Open Drawing** lists both filenames.
 
 ## Layout and placement
 
-- Switching from **Desktop** to **Image → Square** leaves **Place** greyed out until the player generates the new background. The editor gives no visible explanation for the disabled menu. Revisit this interaction; the fix is still open.
-- Let the player choose which direction counts as Front for a drawing. Use that orientation as the anchor for the other linked orthographic views.
-- Review how custom templates fit sheets with different aspect ratios.
+- The preview explains in **Place** when sheet settings need to be generated. **Layout > Select Front Face** opens a fixed isometric craft preview. Hovering highlights the nearest face by its projected center, and clicking makes that side the front for the main views and their linked projections. **Cancel** keeps the current front.
+- Newly saved custom templates retain their proportions when fitted to a different sheet shape. Confirm the result with a desktop-to-square layout in game.
 - The local.36 preview includes a draggable layout in Select Views. Check the group move, unlink prompt and saved arrangement in game.
 - Check whether changing initials size shifts the writing to the right in the title block.
+
+## Tutorial access
+
+- **Approved design: split button (mockup 06).** The main segment activates the tool. A narrow **?** segment shares its background and outer border, with a thin divider between the two click targets. Selecting **?** opens that tool’s lesson directly.
+- Detail, Desktop Icon Shelf and its seven grid settings use the split control. Extend it to the remaining tools when their lessons ship.
+- Rework **All tutorials** so players can find a lesson when they don’t know which tool to start with. Mock up browsing layouts for review before choosing one.
+
+## Part Specs
+
+Expand the existing engine workflow so players can select an individual part and place its specifications on the drawing. Use the values KSA exposes for that particular part.
+
+| Part type | Planned specifications |
+| --- | --- |
+| Fuel tanks | Show each resource the selected tank holds, its current amount, its capacity and the units. |
+| Parachutes | Check which deployment and descent specifications KSA exposes for the selected chute. |
+| Heat shields | Add thermal protection specifications as meaningful values become available. |
+| Antennas | Add communications specifications as KSA introduces antennas and exposes their capabilities. |
 
 ## Drawing text size
 
 ### Flagnotes and text editing
 
-- Remove the flagnote character limit. Preserve the full note through editing, table wrapping, save/reopen and PNG export.
-- Fix the double caret in the text box editor. The reported example shows one vertical line inside “This text box” and another at the end. Show a single insertion caret where the next character will appear.
+- The preview preserves long flagnotes through editing and table wrapping. Existing project-size and printable-area budgets apply.
+- The formatted text editor hides the underlying native input caret. Confirm the visible caret follows the next insertion point in game.
 
 ### Layout text
 
-Let players enlarge text from Layout. Cover part labels and their letter keys, view captions and scale lines, and title-block fields such as the company name. Explore a sheet-wide text size with separate adjustments for labels, captions and title-block text.
+**Layout > Drawing text size** shows pixel heights on the sheet for part labels, view captions and the main title. Scale lines and secondary title-block fields keep their proportions. **Title Block > Signoffs** also accepts pixel heights for initials.
 
 Use the square Gemini 7 cargo-bay drawing as a readability check. At full-sheet size, the part names, exploded-view caption and company name should be easy to read in both the preview and the exported PNG. Check that larger text fits its boxes and that leaders still meet their labels after resizing.
 
@@ -45,9 +61,13 @@ Add tolerances to individual dimensions and a configurable **General Tolerances*
 
 ## Circular detail views
 
-- Rename the automatic caption on exploded views from **Detail A** to **Exploded Detail A**. Preserve the assigned letter and any player-written caption when opening older drawings.
-- Add **Detail** to the view picker. Click the center of a feature on an existing view, drag outward to set the circle, then click the sheet to place the enlarged circular view. Let the player adjust its scale independently.
-- Mark the source circle with a leader and letter **A**. Caption the inset **Detail A** and print its scale beneath it. Keep the circle attached to the selected feature when moving the parent view. Render the inset from the craft geometry at its own scale so fine linework stays crisp in the exported drawing.
+- **Test saving a template with a detail view.** Today templates omit circular details. The preferred behavior to try is to prompt for a new source view when applying the template, then let the player mark the feature to magnify. Test on the original craft and a different craft, including skipping the prompt. Check that the parent view survives and that no orphaned circle, letter or inset appears.
+- In 0.6.6-local.1, choose **Place > Detail**, drag from a feature to set the source circle, then click to place its magnified view. The parent circle carries the matching letter. The inset renders from craft geometry, starts at twice the parent scale and has its own scale control. Editable drawings retain the feature binding.
+- Drag the letter beside the source circle to move the area being magnified. Drag anywhere on the source rim to change its radius. Release to apply or right-click to cancel. Drag the inset caption to move the magnified view on the sheet.
+- In 0.6.6-local.3 the detail boundary has a narrow knockout. Paper and grid show through on both sides of the line during placement, resizing and in the finished print.
+- The source letter follows **View captions** by default. Right-click the letter or the inset caption to set its size in sheet pixels. **Use layout size** restores the default for that label.
+- Right-click the magnified view or its caption and choose **Remove border** to hide its outer ring. **Re-apply border** restores it. The source circle still identifies the magnified area.
+- Existing exploded views use the heading **Exploded Detail A**, retaining their assigned letter and custom caption. The preview uses the existing four-detail budget for exploded and magnified views together.
 
 ## Sectional and cutaway views
 
@@ -77,11 +97,61 @@ The two-tear percentage is included in the any-tear percentage. **Place > Place 
 
 A trial filter for isolated specks changed 19 pixels on one captured landing leg and none on a second. Both kept the same silhouettes. Further work needs a drawing where the specks are easier to see.
 
-Explore independent line thickness for part outlines and internal details. Small parts should retain their outline weight while their internal seams can print thinner.
+Explore line-weight preferences for the drawing and its PNG export. Compare the standard weight with a fine stroke at smaller export dimensions and judge legibility at the final pixel size. Explore independent line thickness for part outlines and internal details. Small parts should retain their outline weight while their internal seams can print thinner.
+
+### Part labels near other views
+
+Explore wrapping a long part label when its single-line text would run into a neighboring view. Keep the leader attached to the same part and the text close to the chosen position. Test near sheet edges and between closely spaced views, including what to do when even a wrapped label cannot fit.
+
+### Drawings of unsaved vehicles
+
+Test drawing and reopening both a never-saved vehicle and a saved vehicle edited since its last save. Check what survives closing the editor and restarting KSA, and whether the existing vehicle file reproduces the craft exactly as drawn. If recovery needs more than the drawing stores, evaluate caching the matching vehicle snapshot or offering an automatic vehicle save when no matching file exists. Preserve existing vehicle saves.
+
+### Drawing font sizes
+
+Rework font resizing so part labels are readable on 4K drawings. Compare the same labeled craft at 1080p and 4K, both at full size and scaled to fit the screen. Explore defaults that scale with drawing resolution while preserving explicit font sizes in saved drawings.
 
 ## Native Linux support
 
 The shared 0.6.0-local.36 preview targets Windows x64 and native Linux x86-64 on KSA 5949 with StarMap 0.5.4. Community testing on native Linux is pending. Test the same ZIP used on Windows and report startup, font and logo rendering, folder selection, editable save/reopen and PNG export.
+
+## Animated tutorials
+
+- **Deferred — first-angle and third-angle projection tutorials.** Keep the existing lander drafts. Once the author supplies the clip or screenshots, review how the example explains where each view lands, then storyboard the two lander lessons. [Author’s video reference](https://www.youtube.com/watch?v=Gbj7CfoA_sk)
+
+For a multi-page instruction box, show one hollow yellow dot per page. Fill each dot when the first character of its page appears and keep earlier dots filled as the lesson advances.
+
+Open **Tutorials** from the drawing toolbar or use **?** beside the corresponding control. Numbered steps stay visible while the animation loops. Center the title. Fit the drawing and its captions to the available viewport across the full gesture, including the final scale. Reserve left-side space only while an actual panel control needs it. Float a tool on the left when it belongs to the left panel. Open a context menu beside the caption or part that was right-clicked, keep it inside the viewport, and dismiss it when a command is chosen. Show subsequent dialogs in their own window. When one selection opens the next control, keep the first selection visible and show a down arrow before the cursor makes the next click. Keep canvas gestures on their actual drawing targets.
+
+Click-driven guides use **Mouse over point**. Its raised white tip marks the click location. The pressed button lights orange on the left or bright mint on the right, including throughout a drag. The footer shows keycaps and gestures on the left and the mouse click on the right.
+
+| Status | Lesson | What the player sees |
+| --- | --- | --- |
+| In local preview | Place and edit a detail view | Circle the landing foot, place the magnification, drag A up to the RCS and widen the source circle. |
+| In local preview | Shelf placement grid · Preview icon size · Column and row spacing · Left and top offset | Four guides cover the shelf controls where each is used. |
+| Review | Place a secondary view | Right-click FRONT, project to the right and place, then repeat from FRONT to place TOP. |
+| Review | Move and scale a detail view | Move the inset by its caption and enlarge it while the source circle stays put. |
+| Planned | Place a desktop icon shelf | Show how to choose a shelf and drag out its footprint before adding help to the Desktop Icon Shelf placement button. |
+| On hold | Select Front Face | Rework how the craft and highlighted face relate before showing the resulting front view. |
+| Review | Place a primary view | Start with an empty sheet, position the craft and confirm placement. |
+| Review | Scale orthographic and isometric views | Keep FRONT, RIGHT SIDE, TOP and a standalone ISOMETRIC visible. Use **Adjust Scale** on FRONT and show all three linked orthographic views resizing together. Then scale ISOMETRIC and show it resizing alone. Caption the result: “Isometric, three-quarter and other standalone views each have their own scale.” Keep unlinked orthographic views outside this lesson. |
+| Review | Place a part label and move its leader | Pick a visible part. Drag the text and then each of the two leader handles to show what each controls. |
+| Review | Place a flagnote | Attach a flag to a feature and show the corresponding entry in the flagnote table. |
+| Review | Place a craft height dimension | Place the height beside a front or side view, then drag the bracket across the view while its ticks stay aligned to the craft. |
+| Review | Place a kitten for scale | Show FRONT and a larger-scale ISOMETRIC side by side. Choose **Kitten for Scale → Place in view** and place a kitten in FRONT. Repeat for ISOMETRIC with the first kitten still visible so players can see how each kitten matches its view's scale and orientation. End with “Banana for Scale uses the same steps.” |
+| Review | Build an exploded view | Place the view and move one part along an axis to expose the assembly. |
+| Review | Arrange views on a grid | Place views into cells and show what an empty cell reserves. Pause over bright and dim cells while dragging a secondary view to show which destinations preserve its projection link. |
+| Review | Pose a part for the drawing | Show the same animated part in two views. Deploy it with **This view only**, then choose **All views** and show the change in both. |
+| Review | Adjust spacing in a projection group | Drag a group corner to change view size and spacing together. Alt-drag changes spacing. Shift-drag changes size. Outlines preview each operation until release. |
+| On hold | Separate components inside an exploded view | The active exploded-view editor exposes branch selection. Revisit when component expansion is reachable from the drawing. |
+
+Check tutorial legibility at smaller game-window sizes and test playback on native Linux.
+
+## Unified editor UI
+
+Start with a master inventory of right-click menus. Record each canvas target, how the menu opens, every command and submenu, the existing wording and order, availability conditions, and the action actually performed. Include printed SCALE, projections, exploded views, captions, part labels, references and icon shelves. Cross-check against the Place and Layout panels for actions players can currently reach only there.
+
+Group equivalent actions across objects, then agree on shared names, ordering and behavior. For **Resize text**, map where it applies to view captions, part labels, free text, table lettering, shelf titles and title-block fields. Distinguish resizing a text box from resizing its lettering, and identify which targets still need implementation. Pilot the common commands on two different object types and test selection, undo, keyboard access and discoverability before applying them throughout the editor.
 
 ## Feedback
 

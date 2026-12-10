@@ -203,7 +203,7 @@ public sealed partial class BlueprintMod
         ImGui.PushID(view.Id);
         try
         {
-            PrintUiText.Wrapped($"{SheetLayout.ViewName(view.ViewId)} / {view.Caption}");
+            PrintUiText.Wrapped($"{view.Heading} / {view.Caption}");
             PrintUiStyle.Warning(view.SourceIssue == DetailSourceIssue.MissingRoot
                 ? "Root part deleted." : "A saved cut no longer matches an attachment.");
             ImGui.BeginDisabled(ControlsLocked || CraftNeedsRefresh || !PrintIsCurrent);
@@ -266,8 +266,7 @@ public sealed partial class BlueprintMod
         try
         {
             annotationKeysActive = false;
-            string name = SheetLayout.ViewName(target.ViewId);
-            string detail = "Detail " + name["DETAIL ".Length..];
+            string detail = target.Heading;
             PrintUiStyle.Warning(target.SourceIssue == DetailSourceIssue.MissingRoot
                 ? $"{detail}'s root part was deleted from the vehicle."
                 : $"An attachment used by {detail} changed.");

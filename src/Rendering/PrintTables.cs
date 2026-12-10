@@ -45,7 +45,7 @@ static class PrintTables
         Dictionary<int, string>? keys = null;
         if (scene.Options.PartsTable && normalized.Any(l => !l.FlagNote && !l.FullText))
             keys = LabelKeys(scene);
-        return normalized.Select(l => l.FlagNote ? l : l with
+        return normalized.Select(l => l with { TextPercent = scene.Options.LabelPercent }).Select(l => l.FlagNote ? l : l with
         {
             Key = l.FullText ? null : keys?.GetValueOrDefault(l.PartId)
         }).ToArray();
@@ -57,7 +57,7 @@ static class PrintTables
 
     static int Columns(float width, int font, int id) => (int)Math.Max(6, (width - font * (id == 0 ? 6 : 4)) / (font * .62f));
 
-    static string[] Lines(string text, float width, int font, int id) => AnnotationText.Wrap(text, Columns(width, font, id), 160);
+    static string[] Lines(string text, float width, int font, int id) => AnnotationText.Wrap(text, Columns(width, font, id), id == 1 ? int.MaxValue : 160);
 
     public static float Height(RenderScene scene, IReadOnlyList<PartLabel> labels, int id, float width, int font)
     {

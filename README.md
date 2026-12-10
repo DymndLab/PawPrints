@@ -6,19 +6,25 @@ Arrange orthographic, projected, isometric and exploded views. Add part labels, 
 
 Part poses affect the drawing without changing your craft. Rendering runs locally; no Blender, AI service or companion application is required.
 
+Open **Tutorials** in the drawing toolbar to browse the animated guides. Choose **?** beside a supported placement tool or icon shelf setting to open its lesson. The instructions stay visible beneath the animation. Choose **Replay** to watch the gesture again or **All tutorials** to browse the library.
+
 ## Get started
 
-**PawPrints 0.6.4** requires **Windows x64 or native Linux x86-64**, **KSA 2026.11.25.5949** and **StarMap 0.5.4**. Install it from Borea's Stable channel or use the release ZIP.
+**PawPrints 0.6.6** requires **Windows x64 or native Linux x86-64**, **KSA 2026.11.25.5949** and **StarMap 0.5.4**. Install it from Borea's Stable channel or use the release ZIP.
 
 Install the complete release folder, including the Linux drawing library.
 
 1. Install through Borea or download the mod ZIP from [Releases](https://github.com/DymndLab/PawPrints/releases) and follow the [installation instructions](INSTALL.md).
 2. Load a craft in the Vehicle Editor, then choose **Editor > Open PawPrint Editor** or press **Ctrl+Alt+P**.
-3. Choose an export folder, arrange your drawing and select **Save PNG**.
+3. Choose an export folder, arrange your drawing and select **Export PNG**.
 
 Use **Save Drawing** to keep an editable project for the current craft. Large craft and high-resolution sheets can use substantial memory. Compatibility with third-party parts varies with their implementation.
 
 For problems, [open an issue](https://github.com/DymndLab/PawPrints/issues) with reproduction steps and your PawPrints, KSA and StarMap versions. See [security and local data](SECURITY.md) before sharing logs or files.
+
+## New in 0.6.6
+
+Magnify individual features with circular detail views, choose the front face of your craft visually, or lay out icon shelves for a desktop wallpaper. Open **Tutorials** for 17 animated guides. [Full release notes](distribution/RELEASE-NOTES.md)
 
 ## What’s new in 0.6.4
 
@@ -44,7 +50,7 @@ For problems, [open an issue](https://github.com/DymndLab/PawPrints/issues) with
 
 ## What’s new in 0.6.0
 
-Start with a blank drawing, a template, or **Arrange views** to drag views into a snapping grid before editing. **Import Preferences** and **Export Preferences** transfer defaults and optional libraries between instances. Linked projections share a scale, and independent views can overlap. **Save Drawing** and **Open Drawing** keep editable projects in the active profile. **Save PNG** exports the finished image. Preferences offers a final PNG preview with its exact encoded size. Archival wear adds lettering rubs, paper tears and occasional coffee rings. Choose **Place > Place wear** to add an individual mark. [Release notes](distribution/RELEASE-NOTES.md)
+Start with a blank drawing, a template, or **Arrange views** to drag views into a snapping grid before editing. **Import Preferences** and **Export Preferences** transfer defaults and optional libraries between instances. Linked projections share a scale, and independent views can overlap. **Save Drawing** and **Open Drawing** keep editable projects in the active profile. **Export PNG** exports the finished image. Preferences offers a final PNG preview with its exact encoded size. Archival wear adds lettering rubs, paper tears and occasional coffee rings. Choose **Place > Place wear** to add an individual mark. [Release notes](distribution/RELEASE-NOTES.md)
 
 ## Contributing
 

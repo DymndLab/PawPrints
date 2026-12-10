@@ -48,8 +48,16 @@ public sealed partial class BlueprintMod
         if (!livePreviewGate.Ready(request, Environment.TickCount64, livePreviewUpdates, busy,
             ControlsLocked || partMenuOpen || ImGui.IsMouseDown(ImGuiMouseButton.Left) || !datesReady))
             return;
-        if (sheet.PoseSource == null && (sheet.Options.Page != request.Options.Page || request.Options.PartsTable || request.Options.FlagTable))
-            return;
+        if (NeedsCaptureForSettings(request.Options)) return;
+        StartSettingsPreview(request.Options);
+    }
+
+    static bool NeedsCaptureForSettings(PrintOptions desired) => sheet?.PoseSource == null &&
+        (sheet?.Options.Page != desired.Page || desired.PartsTable || desired.FlagTable);
+
+    static void StartSettingsPreview(PrintOptions desired)
+    {
+        if (sheet == null || document == null) return;
         var current = PendingStyle(sheet with { Scene = document.Scene, Labels = document.Labels, Details = document.Details });
         var main = sheet.PoseMain ?? basePrint ?? sheet;
         composingLabels = true;
@@ -59,28 +67,60 @@ public sealed partial class BlueprintMod
         progress = "Updating preview";
         PrintDiagnostics.Record("preview.live.begin");
         StartRender(token => current.PoseSource == null
-            ? PreviewUpdates.RenderBlank(current, request.Options, token)
-            : PreviewUpdates.Render(current, main, request.Options, token));
+            ? PreviewUpdates.RenderBlank(current, desired, token)
+            : PreviewUpdates.Render(current, main, desired, token));
+    }
+
+    static (int Target, int Orientation, int Aspect, int Width, int Height, DesktopInsets Insets,
+        DesktopIcons? Icons, int Labels, int Captions, int Title, bool Parts, bool Flags,
+        bool Zones, int Theme, bool Grid, int Wear) LayoutValues(PrintOptions o) =>
+        (o.OutputTarget == DrawingOutput.DesktopBackground ? 0 : 1, o.Orientation, o.Aspect,
+        o.CustomWidth, o.CustomHeight, o.WallpaperInsets, o.WallpaperIcons, o.LabelPercent,
+        o.CaptionPercent, o.TitlePercent, o.PartsTable, o.FlagTable, o.Zones, o.Theme, o.Grid,
+        o.Archive ? o.WearLevel : 0);
+
+    static void AdoptLayoutSettings(PrintOptions o)
+    {
+        if (wallpaperInsets != o.WallpaperInsets) sheetTaskbar.Reset();
+        (outputTarget, pageOrientation, pageAspect, customWidth, customHeight, wallpaperInsets,
+            wallpaperIcons, labelPercent, captionPercent, titlePercent, partsTable, flagTable,
+            zones, theme, grid, archivalWear) = LayoutValues(o);
+        customWidthEdit = customWidth;
+        customHeightEdit = customHeight;
+        if (o.OutputTarget == DrawingOutput.DesktopBackground && o.Orientation == 3)
+        {
+            desktopPreset = DesktopIndex(new(customWidth, customHeight));
+            if (desktopPreset == DesktopSizes.Length) lastCustomDesktop = new(customWidth, customHeight);
+        }
+    }
+
+    static void DrawDiscardLayoutChanges()
+    {
+        if (sheet == null) return;
+        var applied = sheet.Options;
+        bool pending = LayoutValues(Options) != LayoutValues(applied) ||
+            customWidthEdit != customWidth || customHeightEdit != customHeight;
+        ImGui.BeginDisabled(!pending);
+        if (ImGui.Button("Discard layout changes"u8))
+        {
+            AdoptLayoutSettings(applied);
+            livePreviewGate.Reset();
+        }
+        ImGui.EndDisabled();
+        PrintUiStyle.Help("Restore the layout settings from the current drawing before leaving this tab.");
     }
 
     static void AdoptPrintSettings(PrintOptions o)
     {
+        AdoptLayoutSettings(o);
+        frontDirection = o.FrontDirection;
         projectionStyle = o.DrawingAngle == 1 ? 1 : 0;
         titleBlockVisible = o.TitleBlockVisible;
-        outputTarget = o.OutputTarget == DrawingOutput.DesktopBackground ? 0 : 1;
-        view = o.View; theme = o.Theme; grid = o.Grid; archivalWear = o.Archive ? o.WearLevel : 0;
+        view = o.View;
         emphasis = o.Emphasis >= 10 ? 2 : o.Emphasis >= 5 ? 1 : 0;
         layout = o.Layout; visibleViews = o.VisibleViews; captions = o.Captions;
-        partsTable = o.PartsTable; flagTable = o.FlagTable; drawingSize = o.DrawingSize;
-        pageOrientation = o.Orientation; pageAspect = o.Aspect; brand = o.Brand; arrangement = o.Arrangement;
-        boxLayout = o.Boxes ?? boxLayout; drawingPlacement = o.Drawing; zones = o.Zones;
-        customWidth = customWidthEdit = o.CustomWidth; customHeight = customHeightEdit = o.CustomHeight;
-        if (o.OutputTarget == DrawingOutput.DesktopBackground && o.Orientation == 3)
-        {
-            int preset = Array.FindIndex(DesktopSizes, size => size.W == o.CustomWidth && size.H == o.CustomHeight);
-            desktopPreset = preset >= 0 ? preset : DesktopSizes.Length;
-            if (preset < 0) lastCustomDesktop = new(o.CustomWidth, o.CustomHeight);
-        }
+        drawingSize = o.DrawingSize; brand = o.Brand; arrangement = o.Arrangement;
+        boxLayout = o.Boxes ?? boxLayout; drawingPlacement = o.Drawing;
         if (o.TitleBlock is { } t)
         {
             companyText.SetValue(t.Company.AsSpan()); creatorText.SetValue(t.Creator.AsSpan());
@@ -92,6 +132,7 @@ public sealed partial class BlueprintMod
             initialsChoice = Array.IndexOf(InitialsFont.Names, InitialsFont.Normalize(t.InitialsStyle));
             approverStyleChoice = Array.IndexOf(InitialsFont.Names, InitialsFont.Normalize(t.ApproverInitialsStyle, InitialsFont.ApproverFace));
             creatorInitialsSize = t.CreatorInitialsSize; approverInitialsSize = t.ApproverInitialsSize;
+            creatorInitialsPixels = t.CreatorInitialsPixels; approverInitialsPixels = t.ApproverInitialsPixels;
             selectedLogo = t.Logo;
             logoName = selectedLogo == null ? "" : knownLogoNames.TryGetValue(selectedLogo, out var name) ? name : logoName;
         }

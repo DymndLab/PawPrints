@@ -8,10 +8,11 @@ sealed record DrawingContent(PartLabel[] Labels, ExplodedDetail[] Details, Table
     ViewCaptionMark[] Captions, HeightDimension[] Dimensions, KittenReference[] Kittens,
     PartPose[] Poses, SpecBlock[] Specs, FreeTextBox[] FreeText, DrawingPlacement? Drawing, PrintOptions Options)
 {
+    public IconShelf[] Shelves { get; init; } = [];
     public WearMark[] WearMarks { get; init; } = [];
     public DrawingContent Copy() => this with
     {
-        Labels = [.. Labels], WearMarks = [.. WearMarks],
+        Shelves = [.. Shelves], Labels = [.. Labels], WearMarks = [.. WearMarks],
         Details = [.. Details],
         Captions = [.. Captions], Dimensions = [.. Dimensions], Kittens = [.. Kittens], Poses = [.. Poses],
         Specs = [.. Specs], FreeText = [.. FreeText]
@@ -19,7 +20,7 @@ sealed record DrawingContent(PartLabel[] Labels, ExplodedDetail[] Details, Table
 
     public RenderScene ApplyTo(RenderScene scene) => scene.WithTables(Tables).WithCaptions(Captions, false)
         .WithDimensions(Dimensions).WithKittens(Kittens).WithPoses(Poses).WithSpecs(Specs)
-        .WithFreeText(FreeText).WithWear(WearMarks).WithDrawing(Drawing).WithOptions(Options);
+        .WithFreeText(FreeText).WithWear(WearMarks).WithShelves(Shelves).WithDrawing(Drawing).WithOptions(Options);
 }
 
 sealed record AcceptedDrawing(Sheet Sheet, Sheet? RegeneratedBase, AnnotationDocument Document, DrawingDefinition Definition);

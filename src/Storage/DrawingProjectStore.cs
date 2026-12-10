@@ -31,10 +31,21 @@ sealed class DrawingProjectStore(ProfileStorage profile)
         return DrawingProjectCodec.Read(bytes);
     }
 
-    public string Save(DrawingProject project, string? existing)
+    public static string FileName(string input)
+    {
+        string stem = input.Trim();
+        if (stem.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)) stem = stem[..^Extension.Length];
+        if (stem.Length is 0 or > 100 || stem.EndsWith('.') || stem.EndsWith(' ') ||
+            stem.Any(c => char.IsControl(c) || "<>:\"/\\|?*".Contains(c)) ||
+            System.Text.RegularExpressions.Regex.IsMatch(stem.Split('.')[0], "^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            throw new InvalidDataException("Choose a valid drawing filename of up to 100 characters.");
+        return stem + Extension;
+    }
+
+    public string Save(DrawingProject project, string? existing, string? newName = null)
     {
         var bytes = DrawingProjectCodec.Write(project);
-        string name = existing ?? $"{PrintFiles.SafeStem(project.Title)}-{Guid.NewGuid():N}{Extension}";
+        string name = existing ?? (newName == null ? $"{PrintFiles.SafeStem(project.Title)}-{Guid.NewGuid():N}{Extension}" : FileName(newName));
         string target = PathFor(name);
         Directory.CreateDirectory(Folder);
         string temporary = Path.Combine(Folder, Guid.NewGuid().ToString("N") + ".tmp");

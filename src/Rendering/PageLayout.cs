@@ -1,4 +1,4 @@
-namespace Blueprint.Rendering;
+﻿namespace Blueprint.Rendering;
 
 readonly record struct PageSize(int Width, int Height)
 {
@@ -43,6 +43,40 @@ readonly record struct PageSize(int Width, int Height)
     }
 }
 
+enum TaskbarEdge { Bottom, Top, Left, Right }
+
+readonly record struct DesktopInsets(int Left, int Top, int Right, int Bottom)
+{
+    public static DesktopInsets Taskbar(TaskbarEdge edge, bool small = false) => edge switch
+    {
+        TaskbarEdge.Bottom => new(0, 0, 0, small ? 32 : 48),
+        TaskbarEdge.Top => new(0, small ? 32 : 48, 0, 0),
+        TaskbarEdge.Left => new(48, 0, 0, 0),
+        TaskbarEdge.Right => new(0, 0, 48, 0),
+        _ => throw new ArgumentOutOfRangeException(nameof(edge))
+    };
+
+    public bool Fits(PageSize size)
+    {
+        if (Left < 0 || Top < 0 || Right < 0 || Bottom < 0 ||
+            (long)Left + Right >= size.Width || (long)Top + Bottom >= size.Height) return false;
+        try
+        {
+            PageSize.Custom(size.Width, size.Height);
+            PageSize.Workspace(size.Width - Left - Right, size.Height - Top - Bottom);
+            return true;
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    public PageSize Content(PageSize size)
+    {
+        if (this == default) return size;
+        if (!Fits(size)) throw new InvalidOperationException("The taskbar clearance leaves too little drawing space.");
+        return new(size.Width - Left - Right, size.Height - Top - Bottom);
+    }
+}
+
 static class ImagePresets
 {
     public static readonly string[] Orientations = ["Landscape", "Portrait", "Square"];
@@ -64,7 +98,7 @@ static class ImagePresets
 
 static class PrintIdentity
 {
-    public const string Version = "0.6.5";
+    public const string Version = "0.6.6";
 
     public static string Mark(int variant) => variant == 1 ? "Dy M N D" : "Dy M & D";
 
@@ -113,9 +147,22 @@ static class PageLayout
                     Array.Copy(paper.Pixels, (y * width + x) * 3, canvas.Pixels, (y * width + x) * 3, 3);
     }
 
-    public static Box Drawing(PrintOptions options) => new(Margin + 10, Margin + 160, InnerWidth(options) - 20 - (options.PartsTable || options.FlagTable ? 670 : 0), TitleTop(options) - 40 - (Margin + 160));
+    public static Box Drawing(PrintOptions options) => DrawingArea(options, 160);
 
-    public static Box Table(PrintOptions options) => new(Right(options) - 640, Margin + 160, 620, Drawing(options).Height);
+    public static Box TemplateArea(PrintOptions options) => DrawingArea(options, 20);
+
+    static Box DrawingArea(PrintOptions options, int topInset)
+    {
+        int top = Margin + topInset;
+        return new(Margin + 10, top, InnerWidth(options) - 20 - (options.PartsTable || options.FlagTable ? 670 : 0),
+            TitleTop(options) - 40 - top);
+    }
+
+    public static Box Table(PrintOptions options)
+    {
+        var area = options.FreeLayout ? TemplateArea(options) : Drawing(options);
+        return new(Right(options) - 640, area.Y, 620, area.Height);
+    }
 
     public static void Decorate(Canvas canvas, string title, PrintOptions options, string? calculatedScale = null)
     {

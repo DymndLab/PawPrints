@@ -32,7 +32,7 @@ sealed record DrawingProject(int Version, string Kind, string Title, SourceBindi
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    public Sheet Render(PoseSource? source, LogoImage? logo, KittenModel? kitten, CancellationToken token)
+    public Sheet Render(PoseSource? source, LogoImage? logo, KittenModel? kitten, CancellationToken token, bool matchEdited = false)
     {
         var content = Content;
         ProjectLabelAddress[]? labelAddresses = null;
@@ -42,7 +42,7 @@ sealed record DrawingProject(int Version, string Kind, string Title, SourceBindi
                 throw new InvalidOperationException("Load the vehicle for this editable drawing first.");
             if (Vehicle == null)
                 throw new InvalidOperationException("This early preview file needs its original capture. Re-save it with vehicle matching data from that capture.");
-            (content, labelAddresses) = ProjectCraftIdentity.Rebind(content, Vehicle, binding, source);
+            (content, labelAddresses) = ProjectCraftIdentity.Rebind(content, Vehicle, binding, source, matchEdited);
         }
         if (Logo is { } asset && (logo == null || LogoDigest(logo) != asset.Digest))
             throw new InvalidOperationException("The drawing's logo is missing or changed in the profile library.");
@@ -127,7 +127,7 @@ static class DrawingProjectCodec
     {
         if (p is not { Version: 1, Kind: "pawprints.project", Content: { Options: { } o, Drawing: { } d } c } ||
             string.IsNullOrWhiteSpace(p.Title) || p.Title.Length > 256 ||
-            o.ProjectionAngle is not (null or 1 or 3) || !Enum.IsDefined(o.OutputTarget) || !o.FreeLayout || o.Drawing != null || o.TitleBlock?.Logo != null)
+            o.ProjectionAngle is not (null or 1 or 3) || !Enum.IsDefined(o.OutputTarget) || o.WallpaperIcons is { Valid: false } || !o.FreeLayout || o.Drawing != null || o.TitleBlock?.Logo != null)
             throw new InvalidDataException("Unsupported or incomplete drawing project.");
         _ = PageSize.Custom(o.OutputPage.Width, o.OutputPage.Height);
         _ = PageSize.Custom(o.Page.Width, o.Page.Height);
@@ -137,8 +137,18 @@ static class DrawingProjectCodec
             logo.FileName.IndexOfAny(['/','\\',':']) >= 0 || !CompanyLogo.Supported(logo.FileName) ||
             logo.Digest is not { Length: 64 } || !logo.Digest.All(Uri.IsHexDigit)))
             throw new InvalidDataException("Invalid profile logo reference.");
+        if (o.FrontDirection is not (1 or 2 or 3 or 5 or 6 or 7) || o.LabelPercent is < 75 or > 160 ||
+            o.CaptionPercent is < 75 or > 160 || o.TitlePercent is < 75 or > 160)
+            throw new InvalidDataException("Invalid drawing orientation or lettering size.");
         if (o.TitleBlock is { } title && (!InitialsFont.Names.Contains(title.InitialsStyle) || !InitialsFont.Names.Contains(title.ApproverInitialsStyle)))
             throw new InvalidDataException("A saved initials font is unavailable.");
+        if (o.TitleBlock is { } block && (block.CreatorInitialsPixels is < 1 or > InitialsFont.MaxFontHeight ||
+            block.ApproverInitialsPixels is < 1 or > InitialsFont.MaxFontHeight))
+            throw new InvalidDataException("Invalid initials pixel height.");
+        if (!Entries(c.Shelves, 4096) || c.Shelves.Any(s => !s.Valid ||
+            s.Column+s.Columns > s.Grid.Capacity(o).Columns || s.Row+s.Rows > s.Grid.Capacity(o).Rows) ||
+            c.Shelves.Select(s => s.Id).Distinct().Count() != c.Shelves.Length)
+            throw new InvalidDataException("Invalid desktop icon shelves.");
         if (!Entries(c.WearMarks, WearPlacement.Limit) || !c.WearMarks.All(WearPlacement.Valid))
             throw new InvalidDataException("Invalid placed wear marks.");
         if (c.Tables == null || d.Views == null || d.Views.Length > DrawingPlacements.Limit ||
@@ -154,6 +164,11 @@ static class DrawingProjectCodec
             throw new InvalidDataException("A drawing with craft content needs a vehicle binding.");
         if (c.Details.Any(detail => detail.SourceIssue != DetailSourceIssue.None))
             throw new InvalidDataException("Resolve the affected exploded views before saving.");
+        var detailSources = d.Views.Select(v => v.Id).Concat(c.Details.Where(v => v.Magnification == null).Select(v => v.ViewId)).ToHashSet();
+        if (c.Details.Any(v => v.Magnification is { } lens && (!detailSources.Contains(lens.Parent) ||
+            !float.IsFinite(lens.Center.LengthSquared()) || lens.SourceNormal is { } n && !(Math.Abs(n.LengthSquared() - 1) < .001f) ||
+            !float.IsFinite(lens.Radius) || lens.Radius <= 0 || v.Sizing == null)))
+            throw new InvalidDataException("Invalid circular detail source or radius.");
         var ids = d.Views.Select(v => v.Id).Concat(c.Details.Select(v => v.ViewId)).ToHashSet();
         if (ids.Count != d.Views.Length + c.Details.Length || c.Labels.Any(l => !ids.Contains(l.ViewId) ||
                 (l.FlagNote ? l.Symbol is not (LabelSymbol.Square or LabelSymbol.Flag) : l.Symbol is not (LabelSymbol.Square or LabelSymbol.Circle))) ||
@@ -162,6 +177,7 @@ static class DrawingProjectCodec
                 v.Alignment is < 0 or > 2 || v.RollDirection is < -1 or > 7 || v.ProjectionAngle is not (1 or 3) ||
                 v.Ratio is { } ratio && !ValidRatio(ratio) || !float.IsFinite(v.X + v.Y)) ||
             !ValidRatio(d.Ratio) || c.Details.Any(v => v.Id < 0 || v.Id > ExplodedPainting.Limit ||
+                v.CaptionFontSize is < 20 or > ViewCaption.MaxSize || v.SourceLetterSize is < 20 or > ViewCaption.MaxSize ||
                 v.View is < 0 or > 7 || v.Caption == null || v.Sizing is { } sizing && !ValidRatio(sizing.Ratio)))
             throw new InvalidDataException("Invalid drawing view or annotation identities.");
         if (p.Vehicle is { } vehicle)

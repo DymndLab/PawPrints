@@ -46,7 +46,7 @@ sealed class FlagnotePlacement(PartLabel label, bool custom, int width = Sheet.W
     {
         if (!Custom || Stage is not (FlagnoteStage.Text or FlagnoteStage.Ready))
             return false;
-        string clean = AnnotationText.Clean(text);
+        string clean = AnnotationText.Clean(text, int.MaxValue);
         if (clean.Length == 0)
             return false;
         Label = OnPage(Label with
@@ -70,8 +70,8 @@ sealed class FlagnotePlacement(PartLabel label, bool custom, int width = Sheet.W
         var bounds = AnnotationText.Bounds(item);
         return item with
         {
-            X = Math.Clamp(item.X, 0, width - bounds.Width),
-            Y = Math.Clamp(item.Y, 0, height - bounds.Height)
+            X = Math.Clamp(item.X, 0, Math.Max(0, width - bounds.Width)),
+            Y = Math.Clamp(item.Y, 0, Math.Max(0, height - bounds.Height))
         };
     }
 }

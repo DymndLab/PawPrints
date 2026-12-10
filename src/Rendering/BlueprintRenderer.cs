@@ -295,7 +295,7 @@ sealed partial class BlueprintRenderer
                                 solarBounds.Add(mi, bounds);
                             }
                             var size = new Vector2(Math.Max(.00001f, bounds.Z - bounds.X), Math.Max(.00001f, bounds.W - bounds.Y));
-                            solarInk[q] = SolarSketch.Ink((uv - new Vector2(bounds.X, bounds.Y)) / size, duvdx / size, duvdy / size);
+                            solarInk[q] = SolarSketch.Ink((uv - new Vector2(bounds.X, bounds.Y)) / size, duvdx * sampleRate / size, duvdy * sampleRate / size);
                         }
                         else if (solarInk != null)
                             solarInk[q] = 0;
@@ -341,12 +341,14 @@ sealed partial class BlueprintRenderer
         curvature ??= CurvatureLines.Build(capture, cancellation);
         creaseDegrees = degrees;
         Array.Clear(structuralLines);
+        // One sheet pixel spans sampleRate raster samples in detail views.
         float cos = MathF.Cos(degrees * MathF.PI / 180);
-        ReadOnlySpan<int> neighbors = stackalloc[] { -1, 1, -W, W };
-        for (int y = 1; y < H - 1; y++)
-            for (int x = 1; x < W - 1; x++)
+        int rowStep = W * sampleRate;
+        ReadOnlySpan<int> neighbors = stackalloc[] { -sampleRate, sampleRate, -rowStep, rowStep };
+        for (int y = sampleRate; y < H - sampleRate; y++)
+            for (int x = sampleRate; x < W - sampleRate; x++)
             {
-                if (x == 1 || x == 5)
+                if (x == sampleRate)
                     cancellation.ThrowIfCancellationRequested();
                 int q = y * W + x, id = face[q];
                 if (id < 0)
@@ -411,11 +413,12 @@ sealed partial class BlueprintRenderer
         // below the general detail threshold. Preserve long runs independently.
         var candidate = new bool[W * H];
         float cos = MathF.Cos(7 * MathF.PI / 180);
-        ReadOnlySpan<int> neighbors = stackalloc[] { -1, 1, -W, W };
-        for (int y = 1; y < H - 1; y++)
-            for (int x = 1; x < W - 1; x++)
+        int rowStep = W * sampleRate;
+        ReadOnlySpan<int> neighbors = stackalloc[] { -sampleRate, sampleRate, -rowStep, rowStep };
+        for (int y = sampleRate; y < H - sampleRate; y++)
+            for (int x = sampleRate; x < W - sampleRate; x++)
             {
-                if (x == 1 || x == 5)
+                if (x == sampleRate)
                     cancellation.ThrowIfCancellationRequested();
                 int q = y * W + x;
                 if (!Foil(q))

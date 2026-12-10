@@ -2,6 +2,51 @@ using System.Numerics;
 
 namespace Blueprint.Rendering;
 
+// Page coordinates keep the grid, grain and wear continuous wherever drawing ink is cleared.
+sealed class SheetPaper
+{
+    readonly Vector3 paper, ink;
+    readonly int[] columns, rows;
+    readonly float[] grid = new float[11];
+    readonly float grainStrength;
+    readonly PaperWear? texture;
+    public int Width => columns.Length;
+    public int Height => rows.Length;
+
+    public SheetPaper(int width, int height, Vector3 paper, Vector3 ink, PrintOptions options)
+    {
+        this.paper = paper;
+        this.ink = ink;
+        var zones = SheetZones.Count(options);
+        columns = SheetZones.GridAxis(width, zones.Columns);
+        rows = SheetZones.GridAxis(height, zones.Rows);
+        if (options.Grid)
+        {
+            grid[1] = .07f;
+            grid[5] = options.Emphasis >= 5 ? .11f : .07f;
+            grid[10] = options.Emphasis == 10 ? .16f : grid[5];
+        }
+        float wear = options.Archive ? MathF.Pow(Math.Clamp(options.WearLevel, 0, 5) / 5f, 1.7f) : 0;
+        grainStrength = .6f + 1.4f * wear;
+        if (wear > 0) texture = new PaperWear(width, height, wear, paper, options.TitleBlock?.Title);
+    }
+
+    public Row AtRow(int y) => new(this, y, rows[y], texture?.AtRow(y));
+
+    public readonly struct Row(SheetPaper sheet, int y, int gridY, PaperWear.Row? wear)
+    {
+        public int Grid(int x) => Math.Max(sheet.columns[x], gridY);
+        public Vector3 At(int x)
+        {
+            uint noise = unchecked((uint)(x * 374761393 + y * 668265263));
+            noise = (noise ^ (noise >> 13)) * 1274126177;
+            float grain = ((noise & 255) / 255f - .5f) * sheet.grainStrength;
+            var color = sheet.paper + (wear?.At(x) ?? Vector3.Zero) + new Vector3(grain);
+            return Vector3.Lerp(color, sheet.ink, sheet.grid[Grid(x)]);
+        }
+    }
+}
+
 // A repeatable paper texture in normalized sheet coordinates. Build the wear
 // pattern once per surface so rendering a 4K page needs only interpolation.
 sealed class PaperWear
