@@ -160,7 +160,7 @@ static class StarterDrawings
                 if (rolled.Camera == s.Camera) projection = rolled;
             }
             return new ViewDefinition(id, s.Camera == 8 ? 4 : s.Camera,
-                new((s.X + .04f) / columns, (s.Y + .04f) / rows, .92f / columns, .92f / rows),
+                new((float)s.X / columns, (float)s.Y / rows, 1f / columns, 1f / rows),
                 100, group && i != primary ? 100 + primary : null, group ? 100 + primary : null,
                 Exploded: s.Camera == 8, Alignment: projection?.Alignment ?? 0,
                 Axes: projection?.Axes, RollDirection: projection?.RollDirection ?? -1);
@@ -180,9 +180,19 @@ static class StarterDrawings
     {
         // The layout never carries a source binding or session appearance.
         var page = options.Page;
-        var area = fitStarter ? PageLayout.Drawing(options) : new Box(0, 0, page.Width, page.Height);
-        Box Cell(ViewDefinition v) => new(area.X + v.Bounds.X * area.Width, area.Y + v.Bounds.Y * area.Height,
-            v.Bounds.Width * area.Width, v.Bounds.Height * area.Height);
+        fitStarter |= options.PartsTable || options.FlagTable || template.PartsTable || template.FlagTable;
+        var area = fitStarter ? PageLayout.TemplateArea(options) : new Box(0, 0, page.Width, page.Height);
+        if (!fitStarter && template.SourceAspect is { } aspect)
+        {
+            float height = Math.Min(page.Height, page.Width / aspect), width = height * aspect;
+            area = new((page.Width - width) / 2, (page.Height - height) / 2, width, height);
+        }
+        var unit = new Box(0, 0, 1, 1);
+        var domain = fitStarter && template.SourceAspect.HasValue
+            ? ProjectionGroups.Bounds(template.Layout.Views.Select(v => v.Bounds).Append(unit)) : unit;
+        Box Cell(ViewDefinition v) => new(area.X + (v.Bounds.X - domain.X) / domain.Width * area.Width,
+            area.Y + (v.Bounds.Y - domain.Y) / domain.Height * area.Height,
+            v.Bounds.Width / domain.Width * area.Width, v.Bounds.Height / domain.Height * area.Height);
         var main = template.Layout.Views.Where(v => !v.Exploded).ToArray();
         var cells = main.ToDictionary(v => v.Id, Cell);
         var views = main.Select(v =>
@@ -190,25 +200,22 @@ static class StarterDrawings
             var box = cells[v.Id];
             float caption = fitStarter && options.Captions ? ViewCaption.Band : 0;
             return new DrawingView(v.Id, v.Camera, box.Center.X / page.Width, (box.Center.Y - caption / 2) / page.Height,
-                v.Parent, v.Alignment, v.Axes, v.RollDirection, v.ProjectionAngle, v.Parent == null ? v.Ratio : null);
+                v.Parent, v.Alignment, v.Axes, v.RollDirection, v.ProjectionAngle);
         }).ToArray();
         var drawing = new DrawingPlacement(100, views, template.Layout.Layers.ToArray());
-        if (fitStarter && views.Length != 0)
+        if (views.Length != 0)
         {
-            var plan = DrawingPlacements.PreparePlan(geometry, options, drawing);
-            var regions = plan(100000).ToDictionary(v => v.Id);
-            // Measure at a safe small scale once. A group then takes the most
-            // restrictive slot scale among its members.
+            var measurements = CaptureMeasurements.For(geometry, token);
             float Fit(DrawingView view)
             {
-                var extent = regions[view.Id].Frame!.ContentExtent!.Value * 1000;
+                var axes = DrawingPlacements.PrintAxes(view, options);
+                var extent = measurements.Project(geometry, axes.Right, axes.Up, token).Half * 2;
                 var box = cells[view.Id];
-                float cap = options.Captions ? ViewCaption.Band : 0;
-                return Math.Max(extent.X / Math.Max(1, box.Width - 32),
-                    extent.Y / Math.Max(1, box.Height - cap - 32));
+                float caption = fitStarter && options.Captions ? ViewCaption.Band : 0;
+                return PrintScale.PlacementRatio(extent, box.Width, box.Height - caption, options);
             }
             var ratios = views.GroupBy(v => ProjectionGroups.Root(drawing, v.Id))
-                .ToDictionary(g => g.Key, g => Math.Clamp(100 * g.Max(Fit), .01f, 1000000));
+                .ToDictionary(g => g.Key, g => g.Max(Fit));
             drawing = drawing with { Views = views.Select(v => v.Parent == null ? v with { Ratio = ratios[v.Id] } : v).ToArray() };
         }
         var convention = ProjectionConvention(main) ?? options.DrawingAngle;
@@ -218,8 +225,7 @@ static class StarterDrawings
         if (ExplodedPainting.WholeCraftRoot(source.Assembly) is not { } root)
             throw new InvalidOperationException("Whole-vehicle exploded views need a single connected assembly.");
         var details = detailSlots.Select(v => new ExplodedDetail(v.Id - 1000, root,
-            ExplodedPainting.ClampFrame(Cell(v), options), craft, View: v.Camera,
-            Sizing: fitStarter ? null : new DetailSizing(v.Ratio))).ToArray();
-        return ExplodedPainting.Compose(result, result, details, [], token) with { PoseMain = result };
+            ExplodedPainting.ClampFrame(Cell(v), options), craft, View: v.Camera)).ToArray();
+        return ExplodedPainting.ComposeStarter(result, details, token) with { PoseMain = result };
     }
 }

@@ -1,3 +1,11 @@
+# PawPrints 0.6.6
+
+- Magnify a landing leg, engine mount or other feature with **Place > Detail**. Drag the source letter to move the area being magnified, or drag the circle rim to resize it. Right-click the detail caption to adjust its scale or toggle its border.
+- Open **Tutorials** for 17 animated guides, or click **?** beside a supported tool or icon shelf setting. The written instructions stay visible below the animation while it loops.
+- Use **Select Front Face** to choose the front of your craft visually. Templates and grid placement try progressively smaller drawing scales in steps of five and reserve room for parts and flagnote tables. Tutorial still in work.
+- Make a desktop wallpaper with icon shelves. Adjust the icon spacing, grid offsets and taskbar clearance to fit your desktop. This functionality will benefit from testing and should be considered a **work in progress.**
+- When opening a drawing that needs another vehicle, choose the original saved vehicle or try matching the active craft. **Save Drawing** keeps an editable project. **Export PNG** produces the image to share.
+
 # PawPrints 0.6.5
 
 - 4K PNGs use the linework on the sheet in both orientations. Older profiles with Detailed export enabled automatically use this same output.

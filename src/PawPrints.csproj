@@ -10,6 +10,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../assets/tutorials/*.clip" LogicalName="PawPrints.Tutorials.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/wear/*.rgba.z" LogicalName="PawPrints.Wear.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../part-support.json" LogicalName="PawPrints.PartSupport.json" />
     <None Include="../part-support.json" Link="part-support.json" CopyToOutputDirectory="PreserveNewest" />

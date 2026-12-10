@@ -87,7 +87,7 @@ public sealed partial class BlueprintMod
             var end = paper + new float2(page.Width * scale, page.Height * scale);
             draw.AddRectFilled(paper, end, 0xFF583819);
             draw.AddRect(paper, end, 0xFF95714B);
-            var drawing = PageLayout.Drawing(options);
+            var drawing = PageLayout.TemplateArea(options);
             // Use the same page area and fixed topology as export; diagrams keep
             // equal rows because the real craft determines automatic row heights.
             var cells = FixedViewLayouts.Cells(item.Layout.Template, drawing);

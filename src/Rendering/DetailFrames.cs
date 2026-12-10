@@ -13,6 +13,8 @@ static class DetailFrames
         {
             Bounds = edited.Bounds,
             Caption = edited.Caption,
+            CaptionFontSize = edited.CaptionFontSize,
+            SourceLetterSize = edited.SourceLetterSize,
             Camera = edited.Camera,
             Sizing = edited.Sizing,
             Guides = edited.Guides,
@@ -41,10 +43,17 @@ static class DetailFrames
         if (!float.IsFinite(factor) || factor <= 0 || detail.Sizing is not { } sizing)
             throw new InvalidOperationException("Invalid exploded view scale.");
         var extent = detail.Frame.ContentExtent ?? new Vector2(detail.Frame.Width - 32, detail.Frame.Height - 32);
-        var size = TileSize(extent * factor, options);
         float ratio = sizing.Ratio / factor;
         if (!float.IsFinite(ratio) || ratio < .01f || ratio > 1000000)
             throw new InvalidOperationException("Choose a positive part scale between 1:0.01 and 1:1000000.");
+        (int Width, int Height) size;
+        if (detail.Definition.Magnification is { } lens)
+        {
+            int side = lens.TileSide(PrintScale.Density(options) / ratio);
+            RenderMemory.RequireTilePixels((long)side * side, (long)options.Page.Width * options.Page.Height);
+            size = (side, side);
+        }
+        else size = TileSize(extent * factor, options);
         var box = detail.Definition.Bounds;
         var bounds = new Box(fixedTopLeft ? box.X : box.X + (detail.Frame.Width - size.Width) / 2f,
             fixedTopLeft ? box.Y : box.Y + (detail.Frame.Height - size.Height) / 2f,

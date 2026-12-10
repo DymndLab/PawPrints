@@ -44,6 +44,7 @@ public sealed partial class BlueprintMod
     static void SelectCanvasObject(DrawingObject? item)
     {
         selectedPlacedWear = null;
+        selectedShelf = Guid.Empty;
         listedObject = item;
         SelectLabel(-1);
         SelectDetail(-1);

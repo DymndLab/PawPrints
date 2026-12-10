@@ -25,7 +25,25 @@ public sealed partial class BlueprintMod
         savedProjectName = name;
     }
 
-    static bool SaveDrawingProject()
+    static readonly ImInputString drawingFileInput = new(512);
+    static Guid? namingDocument;
+    static string? drawingFileError;
+    static bool HasDrawingFilename => document != null && savedProjectDocument == document.Id && savedProjectName != null;
+
+    static void BeginDrawingName()
+    {
+        if (document == null || sheet == null) return;
+        string title = sheet.Options.TitleBlock?.Title ?? "";
+        string stem = HasDrawingFilename ? Path.GetFileNameWithoutExtension(savedProjectName!) :
+            PrintFiles.SafeStem(string.IsNullOrWhiteSpace(title) ? sheet.Title : title);
+        drawingFileInput.SetValue(stem.AsSpan());
+        drawingFileError = null;
+        namingDocument = document.Id;
+    }
+
+    static bool SaveDrawingProject() => WriteDrawingProject(null);
+
+    static bool WriteDrawingProject(string? newName)
     {
         if (busy || sheet == null || document == null || !PrintIsCurrent || ExportRefreshBlock != null)
             return false;
@@ -35,12 +53,43 @@ public sealed partial class BlueprintMod
             string? file = logo != null && knownLogoNames.TryGetValue(logo, out var known) ? known : null;
             var project = DrawingProject.Capture(sheet, document, file);
             var name = new DrawingProjectStore(DrawingProfile()).Save(project,
-                savedProjectDocument == document.Id ? savedProjectName : null);
+                newName == null && HasDrawingFilename ? savedProjectName : null, newName);
             MarkProjectSaved(name);
             AddActivity("project.saved", "Editable drawing saved.", notify: true);
             return true;
         }
-        catch (Exception e) { ReportFailure("Could not save drawing: " + e.Message); return false; }
+        catch (Exception e)
+        {
+            if (newName != null) drawingFileError = e.Message;
+            else ReportFailure("Could not save drawing: " + e.Message);
+            return false;
+        }
+    }
+
+    static bool DrawDrawingNameDialog()
+    {
+        if (namingDocument == null) return false;
+        if (namingDocument != document?.Id) { namingDocument = null; return false; }
+        const string popup = "Save drawing as";
+        if (!ImGui.IsPopupOpen(popup)) ImGui.OpenPopup(popup);
+        CenterDrawingDialog();
+        if (!ImGui.BeginPopupModal(popup, ImGuiWindowFlags.AlwaysAutoResize)) return false;
+        try
+        {
+            annotationKeysActive = false;
+            ImGui.InputText("Filename (.pawprint)", drawingFileInput);
+            if (drawingFileError != null) PrintUiText.Wrapped(drawingFileError);
+            if (PrintUiStyle.PrimaryButton("Save") && WriteDrawingProject(drawingFileInput.ToString()))
+            {
+                namingDocument = null;
+                ImGui.CloseCurrentPopup();
+                return true;
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel")) { namingDocument = null; ImGui.CloseCurrentPopup(); }
+        }
+        finally { ImGui.EndPopup(); }
+        return false;
     }
 
     static void RequestOpenDrawing()
@@ -50,7 +99,9 @@ public sealed partial class BlueprintMod
         catch (Exception e) { ReportFailure("Could not list drawings: " + e.Message); }
     }
 
-    static void OpenDrawingProject(VehicleEditor editor, string name)
+    static void OpenDrawingProject(VehicleEditor editor, string name) => OpenProjectOnVehicle(editor, name, false);
+
+    static void OpenProjectOnVehicle(VehicleEditor editor, string name, bool matchEdited)
     {
         try
         {
@@ -58,14 +109,14 @@ public sealed partial class BlueprintMod
             if (issuing == null)
             {
                 var project = new DrawingProjectStore(profile).Read(name, out string digest);
-                SubmitDrawing("open drawing", ProjectRetry(name, digest), () => RenderProject(editor, profile, project, name));
+                SubmitDrawing("open drawing", ProjectRetry(name, digest, matchEdited), () => RenderProject(editor, profile, project, name, matchEdited));
                 return;
             }
         }
         catch (Exception e) { ReportFailure("Could not open drawing: " + e.Message); }
     }
 
-    static Action ProjectRetry(string name, string digest) => () =>
+    static Action ProjectRetry(string name, string digest, bool matchEdited) => () =>
     {
         var profile = DrawingProfile();
         var project = new DrawingProjectStore(profile).Read(name, out string current);
@@ -75,10 +126,10 @@ public sealed partial class BlueprintMod
             ReportFailure("This drawing file changed. Open it again to review the current version.");
             return;
         }
-        RenderProject(KSA.Program.Editor!, profile, project, name);
+        RenderProject(KSA.Program.Editor!, profile, project, name, matchEdited);
     };
 
-    static void RenderProject(VehicleEditor editor, ProfileStorage profile, DrawingProject project, string name, CapturedCraft? capture = null)
+    static void RenderProject(VehicleEditor editor, ProfileStorage profile, DrawingProject project, string name, bool matchEdited, CapturedCraft? capture = null)
     {
         try
         {
@@ -99,7 +150,7 @@ public sealed partial class BlueprintMod
                         OfferDrawingVehicle(name);
                         return;
                     }
-                    QueueScan(editor, project.Content.Options.Page, includeInternal, value => RenderProject(editor, profile, project, name, value));
+                    QueueScan(editor, project.Content.Options.Page, includeInternal, value => RenderProject(editor, profile, project, name, matchEdited, value));
                     return;
                 }
             }
@@ -130,7 +181,7 @@ public sealed partial class BlueprintMod
                 }
                 var image = logoPath == null ? null : CompanyLogo.Load(logoPath);
                 var kitten = model ?? (kittenPath == null ? null : KittenModel.Load(kittenPath));
-                return project.Render(detached, image, kitten, token);
+                return project.Render(detached, image, kitten, token, matchEdited);
             });
             pendingProjectOpen = name;
             pendingProjectLogo = project.Logo?.FileName;
@@ -180,7 +231,14 @@ public sealed partial class BlueprintMod
         if (!ImGui.BeginPopupModal(title, ImGuiWindowFlags.AlwaysAutoResize)) return true;
         try
         {
-            PrintUiText.Wrapped("This drawing needs its original vehicle. Choose a saved vehicle to make it active in the editor and reopen the drawing.");
+            PrintUiText.Wrapped("Choose the original vehicle, or try the active edited vehicle if every saved part and attachment still matches.");
+            if (ObserveCraft(editor) is { PartCount: > 0 } && ImGui.Button("Match drawing to active vehicle"))
+            {
+                drawingNeedingVehicle = null;
+                ImGui.CloseCurrentPopup();
+                OpenProjectOnVehicle(editor, name, true);
+                return true;
+            }
             var saves = VehicleSaves.AsSpan();
             if (saves.IsEmpty) PrintUiText.Wrapped("No saved vehicles were found in this profile.");
             VehicleSave? selected = null;
@@ -237,8 +295,13 @@ public sealed partial class BlueprintMod
             {
                 PrintUiText.Wrapped("The current drawing has unsaved changes. Opening another drawing replaces it after loading succeeds.");
                 ImGui.BeginDisabled(!PrintIsCurrent || ExportRefreshBlock != null);
-                if (ImGui.Button("Save current drawing")) SaveDrawingProject();
+                if (ImGui.Button("Save current drawing"))
+                {
+                    if (HasDrawingFilename) SaveDrawingProject();
+                    else BeginDrawingName();
+                }
                 ImGui.EndDisabled();
+                DrawDrawingNameDialog();
             }
             if (projectsToOpen.Length == 0) PrintUiText.Wrapped("No editable drawings saved in this profile.");
             ImGui.BeginChild("Saved drawings", new float2(0, 200));

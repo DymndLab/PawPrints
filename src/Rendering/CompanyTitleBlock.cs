@@ -5,6 +5,7 @@ namespace Blueprint.Rendering;
 static class CompanyTitleBlock
 {
     public const int SignoffRowHeight = 44;
+    public const int TitleFont = 68;
 
 
     public static bool ContentSized(PrintOptions options) => options.TitleBlock != null && options.Page.Width > options.Page.Height;
@@ -107,7 +108,8 @@ static class CompanyTitleBlock
             Text(c, "DATE", split + 20, y + 70, initial - split - 40, 14);
             Text(c, person == 0 ? data.DrawingDate : data.ApprovalDate, split + 20, y + 91, initial - split - 40, 23);
             Text(c, "INITIAL", initial + 15, y + 70, right - initial - 30, 14);
-            InitialsFont.Draw(c, person == 0 ? data.CreatorInitials : data.ApproverInitials, new(initial + 4, y + 66, right - initial - 8, 56), person == 0 ? data.InitialsStyle : InitialsFont.Normalize(data.ApproverInitialsStyle, InitialsFont.ApproverFace));
+            InitialsFont.Draw(c, person == 0 ? data.CreatorInitials : data.ApproverInitials, new(initial + 4, y + 66, right - initial - 8, 56), person == 0 ? data.InitialsStyle : InitialsFont.Normalize(data.ApproverInitialsStyle, InitialsFont.ApproverFace),
+                pixelHeight: person == 0 ? data.CreatorInitialsPixels : data.ApproverInitialsPixels);
             if (person == 0)
                 Line(split, y + 124, right, y + 124);
         }
@@ -201,19 +203,25 @@ static class CompanyTitleBlock
         Line(logoSplit, top, logoSplit, middle);
         Line(left, middle, right, middle);
         Line(left, footer, split, footer);
+        void Field(string text, int x, int y, int width, int size, bool bold = false)
+        {
+            int available = y < middle ? (x >= split ? (data.Logo == null ? topBand : 40) - (y - top) : y < top + 94 ? top + 94 - y : middle - y) :
+                SignoffRowHeight - (y - middle) % SignoffRowHeight;
+            Text(c, text, x, y, width, Math.Clamp(size * options.TitlePercent / 100, 10, Math.Max(10, available - 2)), bold);
+        }
         int textLeft = TitleLeft(options), textWidth = split - textLeft - 30;
-        Text(c, PrintScale.Title(title, data), textLeft, top + 14, textWidth, 68, true);
-        Text(c, data.Subtitle, textLeft, top + 94, textWidth, 27);
+        Field(PrintScale.Title(title, data), textLeft, top + 14, textWidth, TitleFont, true);
+        Field(data.Subtitle, textLeft, top + 94, textWidth, 27);
         int conventionWidth = Math.Min(385, (split - textLeft) / 2), divider = split - conventionWidth;
         Line(divider, middle, divider, middle + 2 * SignoffRowHeight - 1);
         Conventions(c, options.DrawingAngle, divider + 4, middle, conventionWidth - 4);
         int metadataWidth = divider - textLeft - 12;
-        Text(c, SheetLayout.ViewSummary(options), textLeft, middle + 10, metadataWidth, 21);
+        Field(SheetLayout.ViewSummary(options), textLeft, middle + 10, metadataWidth, 21);
         string scaleText = PrintScale.Text(data, calculatedScale);
         if (scaleText.Length > 0)
-            Text(c, "SCALE   " + scaleText + "   /   " + PrintScale.Paper(options).ToUpperInvariant(), textLeft, middle + 50, metadataWidth, 24);
+            Field("SCALE   " + scaleText + "   /   " + PrintScale.Paper(options).ToUpperInvariant(), textLeft, middle + 50, metadataWidth, 24);
         ExportDate(c, options, exported ?? LocalDate());
-        Text(c, data.Company, split + 20, top + 8, logoSplit - split - 40, 26, true);
+        Field(data.Company, split + 20, top + 8, logoSplit - split - 40, 26, true);
         if (data.Logo != null)
             CompanyLogo.Draw(c, data.Logo, new(split + 24, top + 40, logoSplit - split - 48, topBand - 48));
         if (maker != null)
@@ -234,18 +242,20 @@ static class CompanyTitleBlock
         {
             int y = middle + person * 2 * SignoffRowHeight, dateTop = y + SignoffRowHeight, rowBottom = dateTop + SignoffRowHeight;
             int initial = split + (int)(col * .64f), value = split + Math.Min(210, (int)(col * .25f));
-            Text(c, person == 0 ? "DRAWN BY" : "APPROVED", split + 20, y + 9, value - split - 40, 22);
-            Text(c, person == 0 ? data.Creator : data.Approver, value, y + 9, right - value - 20, 26);
+            Field(person == 0 ? "DRAWN BY" : "APPROVED", split + 20, y + 9, value - split - 40, 22);
+            Field(person == 0 ? data.Creator : data.Approver, value, y + 9, right - value - 20, 26);
             Line(split, dateTop, right, dateTop);
             Line(initial, dateTop, initial, rowBottom);
-            Text(c, "DATE", value - 110, dateTop + 9, 90, 22);
-            Text(c, person == 0 ? data.DrawingDate : data.ApprovalDate, value, dateTop + 9, initial - value - 20, 23);
-            Text(c, "INITIAL", initial + 15, dateTop + 5, right - initial - 30, 13);
-            int initialsLeft = initial + 15 + (int)("INITIAL".Length * NativeText.MonoWidth(13)) - 3;
+            Field("DATE", value - 110, dateTop + 9, 90, 22);
+            Field(person == 0 ? data.DrawingDate : data.ApprovalDate, value, dateTop + 9, initial - value - 20, 23);
+            Field("INITIAL", initial + 15, dateTop + 5, right - initial - 30, 13);
             if (initials != null)
                 initials(c, person == 0 ? data.CreatorInitials : data.ApproverInitials, new(initial + 4, dateTop + 1, right - initial - 8, SignoffRowHeight - 2));
             else
-                InitialsFont.Draw(c, person == 0 ? data.CreatorInitials : data.ApproverInitials, new(initialsLeft, dateTop + 1, right - initialsLeft - 8, SignoffRowHeight - 2), person == 0 ? data.InitialsStyle : InitialsFont.Normalize(data.ApproverInitialsStyle, InitialsFont.ApproverFace), person == 0 ? data.CreatorInitialsSize : data.ApproverInitialsSize, leftAligned: true);
+                InitialsFont.Draw(c, person == 0 ? data.CreatorInitials : data.ApproverInitials, InitialsBox(initial, right, dateTop),
+                    person == 0 ? data.InitialsStyle : InitialsFont.Normalize(data.ApproverInitialsStyle, InitialsFont.ApproverFace),
+                    person == 0 ? data.CreatorInitialsSize : data.ApproverInitialsSize, leftAligned: true,
+                    pixelHeight: person == 0 ? data.CreatorInitialsPixels : data.ApproverInitialsPixels);
             if (person == 0)
                 Line(split, rowBottom, right, rowBottom);
         }
@@ -278,6 +288,18 @@ static class CompanyTitleBlock
         }
     }
 
+
+    static Box InitialsBox(int initial, int right, int dateTop)
+    {
+        int left = initial + 12 + (int)("INITIAL".Length * NativeText.MonoWidth(13));
+        return new(left, dateTop + 1, right - left - 8, SignoffRowHeight - 2);
+    }
+
+    public static Box InitialsSizingBox(PrintOptions options)
+    {
+        int right = PageLayout.Right(options), split = Layout(options).Split;
+        return InitialsBox(split + (int)((right - split) * .64f), right, 0);
+    }
 
     public static Box DateArea(PrintOptions options) => new(TitleLeft(options), PageLayout.Bottom(options) - 2 * SignoffRowHeight, Layout(options).Split - TitleLeft(options) - 20, SignoffRowHeight - 1);
 

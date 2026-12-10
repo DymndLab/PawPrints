@@ -1,11 +1,11 @@
 # Installation
 
-PawPrints **0.6.4** requires **Windows x64 or native Linux x86-64**, **KSA 2026.11.25.5949** and **StarMap 0.5.4**. In Borea, choose PawPrints in the Stable channel for an instance with those versions. Keep SkiaSharp.dll and libSkiaSharp.so beside PawPrints.dll.
+PawPrints **0.6.6** requires **Windows x64 or native Linux x86-64**, **KSA 2026.11.25.5949** and **StarMap 0.5.4**. In Borea, choose PawPrints in the Stable channel for an instance with those versions. Keep SkiaSharp.dll and libSkiaSharp.so beside PawPrints.dll.
 
 ## Install with StarMap
 
 1. Close KSA.
-2. Download `PawPrints-0.6.4.zip` from [Releases](https://github.com/DymndLab/PawPrints/releases). Use the mod ZIP; GitHub's source archives contain development files.
+2. Download `PawPrints-0.6.6.zip` from [Releases](https://github.com/DymndLab/PawPrints/releases). Use the mod ZIP; GitHub's source archives contain development files.
 3. Extract its `PawPrints` folder into your StarMap profile's `mods` directory. Keep the packaged libraries and licenses together.
 4. Enable `PawPrints` in that profile's `manifest.toml`, updating an existing entry if present:
 
@@ -48,7 +48,7 @@ On **New drawing**, set the sheet, choose **Paper & Wear**, and fill in **Drafte
 
 Use **Save Drawing** to keep a `.pawprint` in the active profile's `PawPrints/Drawings` folder. To resume after a restart, load the matching vehicle and choose **Open Drawing**. A changed or ambiguous assembly can prevent reopening. In an open drawing, refresh after a craft edit and resolve missing exploded roots before exporting.
 
-Choose **Save PNG** to export the current sheet. Landscape and portrait 4K both use the linework on your sheet. **Preview final PNG** shows the export pixels and encoded size. Set a PNG size target to review a smaller copy when the original exceeds it. The original remains available at its selected dimensions.
+Choose **Export PNG** to export the current sheet. Landscape and portrait 4K both use the linework on your sheet. **Preview final PNG** shows the export pixels and encoded size. Set a PNG size target to review a smaller copy when the original exceeds it. The original remains available at its selected dimensions.
 
 ## Limitations
 

@@ -9,6 +9,8 @@ sealed record TitleBlockData(string Company = "", string Creator = "", string Cr
 {
     public const string DefaultApprover = "Lou Brickant";
     public const string DefaultApproverInitials = "LOB";
+    public int? CreatorInitialsPixels { get; init; }
+    public int? ApproverInitialsPixels { get; init; }
 }
 
 static class CompanyLogo

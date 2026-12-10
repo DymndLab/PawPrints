@@ -88,7 +88,7 @@ public sealed partial class BlueprintMod
         ImGui.BeginDisabled(current == 0);
         if (ImGui.Button("Remove selected mark"u8))
         {
-            QueueWear(scene.WithoutWearMark(current - 1), "Removing wear", "Wear removed. Ctrl+Z restores it.");
+            QueueSceneAnnotation(scene.WithoutWearMark(current - 1), "Removing wear", "Wear removed. Ctrl+Z restores it.");
         }
         ImGui.EndDisabled();
         ImGui.EndDisabled();
@@ -107,7 +107,7 @@ public sealed partial class BlueprintMod
         draw.PopClipRect();
     }
 
-    static void QueueWear(RenderScene scene, string operation, string notice)
+    static void QueueSceneAnnotation(RenderScene scene, string operation, string notice)
     {
         var source = sheet! with { Scene = scene };
         var labels = document!.Labels;
@@ -163,7 +163,7 @@ public sealed partial class BlueprintMod
                 status = $"The sheet has reached its {WearPlacement.Limit} placed wear marks.";
                 return true;
             }
-            QueueWear(document.Scene.WithWear([.. existing, mark]), "Placing wear", "Wear placed. Ctrl+Z undoes this placement.");
+            QueueSceneAnnotation(document.Scene.WithWear([.. existing, mark]), "Placing wear", "Wear placed. Ctrl+Z undoes this placement.");
             if (WearPlacement.Tear(kind))
                 wearVariation = WearPlacement.NewSeed();
         }

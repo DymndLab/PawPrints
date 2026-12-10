@@ -12,7 +12,7 @@ public sealed partial class BlueprintMod
 {
     static uint? partMenuNode;
     static bool detailScopeOpen, detailCommitQueued;
-    static int selectedDetail = -1, detailCaptionMenuId = -1;
+    static int selectedDetail = -1, detailCaptionMenuId = -1, detailFontSize;
     static ExplodedDetail? pendingDetail, dragDetail, detailEdit;
     static uint? dragGroup, selectedGroup;
     static readonly Dictionary<(bool Single, bool Slide), Dictionary<uint, V3>> groupDragModes = [];
@@ -54,6 +54,7 @@ public sealed partial class BlueprintMod
 
     static void CancelDetailGesture()
     {
+        circleResize = null;
         pendingDetail = null;
         dragDetail = null;
         dragGroup = null;
@@ -168,7 +169,7 @@ public sealed partial class BlueprintMod
             missingDetailDelete = id;
             return;
         }
-        QueueDetails(document!.Details.Where(d => d.Id != id).ToArray());
+        QueueDetails(document!.Details.Where(d => d.Id != id && d.Magnification?.Parent != 1000 + id).ToArray());
         selectedDetail = -1;
         detailEdit = null;
     }
@@ -179,19 +180,27 @@ public sealed partial class BlueprintMod
         if (document == null || basePrint?.DetailSource == null)
             return;
         ImGui.Separator();
-        ImGui.Text("Exploded details");
+        ImGui.Text("Detail views");
         if (document.Details.Length == 0)
         {
             PrintUiText.Wrapped("Choose Place > Exploded View to open the exploded view creator, or right-click a part and choose Add exploded detail view.");
             return;
         }
-        var names = new[] { "Select detail..." }.Concat(document.Details.Select(d => $"{SheetLayout.ViewName(d.ViewId)} / {d.Caption}")).ToArray();
+        var names = new[] { "Select detail..." }.Concat(document.Details.Select(d => string.IsNullOrEmpty(d.Caption) ? d.Heading : $"{d.Heading} / {d.Caption}")).ToArray();
         int index = Array.FindIndex(document.Details, d => d.Id == selectedDetail) + 1;
         ImGui.SetNextItemWidth(-1);
         if (ImGui.Combo("##Choose detail"u8, ref index, names, names.Length))
             SelectDetail(index == 0 ? -1 : document.Details[index - 1].Id);
         if (detailEdit == null)
             return;
+        if (detailEdit.Magnification != null)
+        {
+            ImGui.BeginDisabled(ControlsLocked || sheet?.Options != Options);
+            if (ImGui.Button("Adjust detail scale")) BeginViewSize(detailEdit.ViewId);
+            if (ImGui.Button("Delete detail")) DeleteDetail();
+            ImGui.EndDisabled();
+            return;
+        }
         if (detailEdit.SourceIssue != DetailSourceIssue.None)
         {
             DrawUnresolvedDetail(detailEdit);
@@ -353,6 +362,29 @@ public sealed partial class BlueprintMod
 
     static ExplodedDetail WithGroup(ExplodedDetail d, ExplodedGroup group) => d with { Groups = [.. (d.Groups ?? []).Where(g => g.Node != group.Node), group] };
 
+
+    static bool DrawDetailBorderAction(ExplodedDetail detail)
+    {
+        if (detail.Magnification is not { } lens ||
+            !ImGui.MenuItem(lens.HideBorder ? "Re-apply border"u8 : "Remove border"u8))
+            return false;
+        QueueDetail(detail with { Magnification = lens with { HideBorder = !lens.HideBorder } });
+        ImGui.CloseCurrentPopup();
+        return true;
+    }
+
+    static void DrawDetailFontSize(ExplodedDetail detail, bool sourceLetter)
+    {
+        ImGui.Text("Font size");
+        ImGui.SetNextItemWidth(240);
+        ImGui.SliderInt("##Detail font size"u8, ref detailFontSize, 20, ViewCaption.MaxSize, "%d px"u8, ImGuiSliderFlags.AlwaysClamp);
+        int? size;
+        if (ImGui.Button("Apply size"u8)) size = Math.Clamp(detailFontSize, 20, ViewCaption.MaxSize);
+        else if ((sourceLetter ? detail.SourceLetterSize : detail.CaptionFontSize) != null && ImGui.Button("Use layout size"u8)) size = null;
+        else return;
+        QueueDetail(sourceLetter ? detail with { SourceLetterSize = size } : detail with { CaptionFontSize = size });
+        ImGui.CloseCurrentPopup();
+    }
 
     static bool DrawDetailCanvas(Vec point, Vec mouse, float factor, float2 origin, bool hovered, bool editable)
     {
@@ -531,9 +563,11 @@ public sealed partial class BlueprintMod
             PanelGrip(selected.Bounds, factor, origin);
         }
         if (hit != null && hovered && !ControlsLocked && ImGui.IsMouseClicked(ImGuiMouseButton.Right)
-            && sheet!.Scene!.Details.First(d => d.Definition.Id == hit.Id).CaptionBounds.Contains(point))
+            && sheet!.Scene!.Details.First(d => d.Definition.Id == hit.Id) is { } clicked
+            && (clicked.CaptionBounds.Contains(point) || hit.Magnification != null && document.Scene.Pick(point)?.View != hit.ViewId))
         {
             detailCaptionMenuId = hit.Id;
+            detailFontSize = clicked.CaptionFont;
             ImGui.OpenPopup("Exploded detail actions"u8);
         }
         if (ImGui.BeginPopup("Exploded detail actions"u8))
@@ -543,7 +577,7 @@ public sealed partial class BlueprintMod
                 partMenuOpen = true;
                 if (!editable || document.Details.FirstOrDefault(d => d.Id == detailCaptionMenuId) is not { } target)
                     ImGui.CloseCurrentPopup();
-                else if (ImGui.MenuItem("Edit exploded view..."u8))
+                else if (target.Magnification == null && ImGui.MenuItem("Edit exploded view..."u8))
                 {
                     BeginDetail(target.Scope, target.Id);
                     ImGui.CloseCurrentPopup();
@@ -553,6 +587,7 @@ public sealed partial class BlueprintMod
                     BeginViewSize(target.ViewId);
                     ImGui.CloseCurrentPopup();
                 }
+                else if (!DrawDetailBorderAction(target)) DrawDetailFontSize(target, sourceLetter: false);
             }
             finally { ImGui.EndPopup(); }
             return true;
@@ -576,7 +611,7 @@ public sealed partial class BlueprintMod
         }
 
         // Placement tools and the part context menu still get their normal input.
-        if (pickingPartTool || scene.PickSurface(hit.ViewId, point) is not { } picked ||
+        if (hit.Magnification != null || pickingPartTool || scene.PickSurface(hit.ViewId, point) is not { } picked ||
             scene.Parts.FirstOrDefault(p => p.Id == picked.Part)?.NodeId is not { } groupId)
             return false;
         bool anchored = groupId == (renderedDetail.Anchor ?? hit.Scope);

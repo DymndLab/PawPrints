@@ -13,9 +13,34 @@ sealed record FinalPng(PageSize Size, int Density, byte[] Rgb, ArraySegment<byte
         DrawingMemory.Current.Require("final-png", estimate, retained);
         RenderProgress.Report("Preparing final pixels");
         token.ThrowIfCancellationRequested();
+        var content = sheet.Options.ContentOutput;
         var rgb = ImageResampling.ResizeRgb(CompanyTitleBlock.StampExportDate(sheet, date, token),
-            sheet.PixelWidth, sheet.PixelHeight, size.Width, size.Height, token);
-        int density = (int)Math.Round(PrintScale.Density(sheet.Options) * (double)size.Width / sheet.PixelWidth);
+            sheet.PixelWidth, sheet.PixelHeight, content.Width, content.Height, token);
+        if (size != content)
+        {
+            var padded = new byte[checked(size.Width * size.Height * 3)];
+            var color = SheetLayout.Colors(sheet.Options.Theme).Paper;
+            var inset = sheet.Options.WallpaperInsets;
+            int stride = size.Width * 3, contentStride = content.Width * 3;
+            var paperRow = new byte[stride];
+            for (int x = 0; x < stride; x += 3)
+            {
+                paperRow[x] = (byte)color.X;
+                paperRow[x + 1] = (byte)color.Y;
+                paperRow[x + 2] = (byte)color.Z;
+            }
+            for (int y = 0; y < size.Height; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                int start = y * stride;
+                Buffer.BlockCopy(paperRow, 0, padded, start, stride);
+                int sourceY = y - inset.Top;
+                if (sourceY >= 0 && sourceY < content.Height)
+                    Buffer.BlockCopy(rgb, sourceY * contentStride, padded, start + inset.Left * 3, contentStride);
+            }
+            rgb = padded;
+        }
+        int density = (int)Math.Round(PrintScale.Density(sheet.Options) * (double)content.Width / sheet.PixelWidth);
         DrawingMemory.Current.StageCompleted?.Invoke("Final pixels prepared");
         return Encode(size, rgb, density, token);
     }

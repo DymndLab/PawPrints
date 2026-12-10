@@ -53,12 +53,14 @@ public sealed partial class BlueprintMod
         if (document == null || sheet == null) return;
         if (ImGui.Button("Save as template...")) namingTemplate = !namingTemplate;
         if (!namingTemplate) return;
+        if (document.Details.Any(d => d.Magnification != null))
+            PrintUiText.Wrapped("Feature circles are saved with the drawing. A reusable template keeps the source views.");
         ImGui.InputText("Template name"u8, templateName);
         if (ImGui.Button("Save template"))
         {
             try
             {
-                var layout = DrawingDefinitions.ToTemplate(DrawingDefinitions.FromAccepted(sheet, document));
+                var layout = DrawingDefinitions.ToTemplate(DrawingDefinitions.FromAccepted(sheet, document), sheet.Options);
                 TemplateStore().Save(templateName.ToString(), layout);
                 templateMessage = "Template saved.";
                 templateName.SetValue("".AsSpan());
@@ -91,6 +93,15 @@ public sealed partial class BlueprintMod
         var primaryIds = StarterDrawings.PrimaryViewIds(layout.Layout);
         float top = ImGui.GetFontSize() + 10;
         float body = size.Y - top - 12;
+        bool hasTable = selected ? setupParts || setupFlags : layout.PartsTable || layout.FlagTable;
+        if (hasTable && newDrawing != null)
+        {
+            var options = newDrawing.Options with { PartsTable = true };
+            var lane = PageLayout.Table(options);
+            var laneLeft = width * lane.X / options.Page.Width;
+            draw.AddRect(start + new float2(laneLeft, top), start + new float2(width - 6, top + body * .45f), 0xFF89735Fu);
+            width = width * PageLayout.TemplateArea(options).Right / options.Page.Width;
+        }
         foreach (var view in layout.Layout.Views)
         {
             var b = view.Bounds;
@@ -116,8 +127,9 @@ public sealed partial class BlueprintMod
     {
         if (busy) return;
         var draft = newDrawing;
+        bool hasLayout = setupStage is SetupStage.SelectViews or SetupStage.Templates;
         PrintOptions? settings = draft == null ? null : draft.Options with {
-            PartsTable = setupStage == SetupStage.SelectViews && setupParts, FlagTable = setupStage == SetupStage.SelectViews && setupFlags };
+            PartsTable = hasLayout && setupParts, FlagTable = hasLayout && setupFlags };
         if (setupLayout is { } selected &&
             (selected.Layout.Views.Length != 0 || (settings?.PartsTable ?? partsTable) || (settings?.FlagTable ?? flagTable)))
         {
@@ -275,8 +287,51 @@ public sealed partial class BlueprintMod
             DrawSetupPrimaryChoice(i, columnWidth);
         }
         ImGui.Separator();
-        ImGui.Checkbox("Parts table", ref setupParts);
-        ImGui.Checkbox("Flagnote table", ref setupFlags);
+        DrawSetupTables();
+    }
+
+    static void DrawSetupTables()
+    {
+        float available = ImGui.GetContentRegionAvail().X;
+        float gap = ImGui.GetStyle().ItemSpacing.X, font = ImGui.GetFontSize();
+        bool pair = available >= 26 * font + gap;
+        float width = Math.Clamp(pair ? (available - gap) / 2 : available, 1, 18 * font);
+        DrawTableCard("Parts table", true, ref setupParts, width);
+        if (pair) ImGui.SameLine();
+        DrawTableCard("Flagnote table", false, ref setupFlags, width);
+    }
+
+    static void DrawTableCard(string label, bool parts, ref bool selected, float width)
+    {
+        float font = ImGui.GetFontSize();
+        var start = ImGui.GetCursorScreenPos();
+        var extent = new float2(width, font * 5.8f);
+        if (ImGui.Button("##" + label, extent)) selected = !selected;
+        var draw = ImGui.GetWindowDrawList();
+        uint ink = 0xffeaded1, accent = 0xff55cdff;
+        draw.PushClipRect(start, start + extent, true);
+        draw.AddRectFilled(start, start + extent, ImGui.IsItemHovered() ? 0xff644525u : 0xff513819u);
+        draw.AddRect(start, start + extent, selected ? accent : 0xff958879);
+        float2 At(float x, float y) => start + new float2(x, y) * font;
+        draw.AddRect(At(.5f, .45f), At(1.5f, 1.45f), selected ? accent : ink);
+        if (selected)
+        {
+            draw.AddLine(At(.65f, .92f), At(.92f, 1.2f), accent, 2);
+            draw.AddLine(At(.92f, 1.2f), At(1.36f, .65f), accent, 2);
+        }
+        draw.AddText(At(2, .39f), ink, label);
+        float right = width / font - .55f;
+        draw.AddText(At(.6f, 1.92f), ink, parts ? "PARTS" : "FLAGNOTES");
+        if (parts) draw.AddText(At(right - 2.1f, 1.92f), ink, "QTY");
+        for (int i = 0; i < 2; i++)
+        {
+            float y = 3.15f + i * 1.2f;
+            draw.AddLine(At(.5f, y - .14f), At(right, y - .14f), 0x997f9ba9);
+            draw.AddText(At(.6f, y), ink, parts ? (i + 1).ToString() : i == 0 ? "A" : "B");
+            draw.AddText(At(2.2f, y), ink, parts ? i == 0 ? "Engine" : "Leg" : i == 0 ? "Lift here" : "Vent port");
+            if (parts) draw.AddText(At(right - 1.3f, y), ink, i == 0 ? "1" : "4");
+        }
+        draw.PopClipRect();
     }
 
     static bool DrawDrawingSetupHeader()
@@ -349,6 +404,7 @@ public sealed partial class BlueprintMod
         {
             ImGui.SameLine();
             if (PrintUiStyle.PrimaryButton("Start editing")) StartDrawing(editor);
+            DrawSetupTables();
             if (angle != draft.Angle)
                 PrintUiText.Wrapped($"The selected template uses {(angle == 3 ? "third-angle" : "first-angle")} projection.");
         }
@@ -390,5 +446,7 @@ public sealed partial class BlueprintMod
         selectedSetupTemplate = identity;
         setupLayout = layout;
         setupFitStarter = fit;
+        setupParts = layout.PartsTable;
+        setupFlags = layout.FlagTable;
     }
 }

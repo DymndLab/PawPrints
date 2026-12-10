@@ -54,13 +54,13 @@ public sealed partial class BlueprintMod
         public NewDrawingDefaults Paper => defaults with
         {
             Output = Output.Output, Width = Output.Size.Width, Height = Output.Size.Height,
-            Theme = Theme, Wear = Wear, Grid = Graph, Zones = Borders
+            Theme = Theme, Wear = Wear, Grid = Graph, Zones = Borders, WallpaperIcons = Output.Output == DrawingOutput.DesktopBackground ? Output.Icons : null, WallpaperInsets = Output.Output == DrawingOutput.DesktopBackground ? Output.Insets : default
         };
 
         public PrintOptions Options => new(View: 0, Theme: Theme, Grid: Graph, Archive: Wear > 0, Emphasis: 10,
             Layout: 2, VisibleViews: 15, DrawingSize: 100, Orientation: 3, Brand: 2, TitleBlock: TitleData, Zones: Borders,
             CustomWidth: Output.Size.Width, CustomHeight: Output.Size.Height, WearLevel: Wear,
-            OutputTarget: Output.Output, FreeLayout: true, TitleBlockVisible: ShowTitle, ProjectionAngle: Angle, Boxes: new(), WearSeed: WearSeed);
+            OutputTarget: Output.Output, FreeLayout: true, TitleBlockVisible: ShowTitle, ProjectionAngle: Angle, Boxes: new(), WearSeed: WearSeed) { WallpaperIcons = Output.Output == DrawingOutput.DesktopBackground ? Output.Icons : null, WallpaperInsets = Output.Output == DrawingOutput.DesktopBackground ? Output.Insets : default };
 
         static ImInputString Input(string value, int capacity)
         {
@@ -72,7 +72,7 @@ public sealed partial class BlueprintMod
         static OutputSelection DraftOutput(TitlePreferences settings)
         {
             var paper = settings.Drawing ?? NewDrawingDefaults.Initial;
-            return new(paper.Output, new(paper.Width, paper.Height));
+            return new(paper.Output, new(paper.Width, paper.Height)) { Icons = paper.WallpaperIcons, Insets = paper.WallpaperInsets };
         }
 
         public void SetLogo(LogoImage? image, string name)

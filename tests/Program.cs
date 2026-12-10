@@ -8,12 +8,15 @@ void Check(bool valid, string message)
     checks++;
 }
 string output = Path.GetFullPath("tests/output");
+if (args.Length == 0 || args.Length == 1 && args[0] == "--exploded")
+    output = Path.Combine(output, "runs", Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(output);
 var suites = new Dictionary<string, Action>
 {
     ["groups"] = () => GroupChecks.Run(Check),
     ["archival-wear"] = () => ArchivalWearChecks.Run(Check),
     ["foundation"] = () => FoundationChecks.Run(Check),
+    ["icon-shelves"] = () => IconShelfChecks.Run(Check),
     ["startup"] = () => StartupChecks.Run(Check, output),
     ["drawing-memory"] = () => DrawingMemoryChecks.Run(Check),
     ["capture-stats"] = () => CaptureStatsChecks.Run(Check),
@@ -41,7 +44,12 @@ void RunSuite(Action suite)
     // Admission tests supply their own observations for low and unknown headroom.
     var budget = new Blueprint.Rendering.DrawingMemory("test fixture",
         Observe: () => new Blueprint.Rendering.Pressure(1L << 30, 8L << 30));
-    budget.Run(() => { suite(); return true; });
+    try { budget.Run(() => { suite(); return true; }); }
+    catch (Exception e)
+    {
+        Console.Error.WriteLine(e);
+        Environment.ExitCode = 1;
+    }
 }
 if (args.Length == 0)
 {
@@ -49,6 +57,7 @@ if (args.Length == 0)
     {
         Console.WriteLine("SUITE " + suite.Key);
         RunSuite(suite.Value);
+        if (Environment.ExitCode != 0) return;
     }
 }
 else if (args.Length == 1 && suites.TryGetValue(args[0].TrimStart('-'), out var run))
@@ -86,4 +95,5 @@ else
     Environment.ExitCode = 2;
     return;
 }
-Console.WriteLine($"{checks} shared checks passed (storage suite reports its own count).");
+if (Environment.ExitCode == 0)
+    Console.WriteLine($"{checks} shared checks passed (storage suite reports its own count).");

@@ -154,6 +154,7 @@ public sealed partial class BlueprintMod
         // Keep the native child active: zero window alpha makes ImGui skip it.
         // Hide only its paint, retaining keyboard, clipboard and Unicode support.
         ImGui.PushStyleColor(ImGuiCol.Text, 0u);
+        ImGui.PushStyleColor(ImGuiCol.InputTextCursor, 0u);
         ImGui.PushStyleColor(ImGuiCol.FrameBg, 0u);
         ImGui.PushStyleColor(ImGuiCol.Border, 0u);
         ImGui.PushStyleColor(ImGuiCol.TextSelectedBg, 0u);
@@ -180,7 +181,7 @@ public sealed partial class BlueprintMod
         }
         finally
         {
-            ImGui.PopStyleColor(8);
+            ImGui.PopStyleColor(9);
         }
         textContent.EvaluateLength();
         string content = textContent.ToString();

@@ -237,7 +237,7 @@ public sealed partial class BlueprintMod
         float factor = Math.Min(Math.Max(1, area.X) / page.Width, Math.Max(190, area.Y - ImGui.GetFrameHeight() * 4) / page.Height);
         var size = new float2(page.Width * factor, page.Height * factor);
         var paper = ImGui.GetCursorScreenPos();
-        var work = PageLayout.Drawing(options);
+        var work = PageLayout.TemplateArea(options);
         var origin = paper + new float2(work.X, work.Y) * factor;
         var cellSize = new float2(work.Width / layout.Columns, work.Height / layout.Rows) * factor;
         float2 Corner(int cell) => origin + new float2(cell % layout.Columns * cellSize.X, cell / layout.Columns * cellSize.Y);
@@ -331,20 +331,25 @@ public sealed partial class BlueprintMod
                 draw.AddRect(a, a + cellSize, Color(colors.Ink, ghost == null ? 100u : 225u), 0, ImDrawFlags.None, 2);
         }
         var visible = ghost ?? layout;
-        float Fit(SetupCraftSketch.Outline outline) => Math.Min(cellSize.X * .78f / Math.Max(.0001f, outline.Size.X),
-            Math.Max(2, cellSize.Y - 2 * ImGui.GetFontSize() - 8) / Math.Max(.0001f, outline.Size.Y));
+        float Fit(SetupCraftSketch.Outline outline, bool exploded)
+        {
+            float caption = exploded ? ExplodedPainting.CaptionSpace : options.Captions ? ViewCaption.Band : 0;
+            float ratio = PrintScale.PlacementRatio(outline.Size, work.Width / layout.Columns - (exploded ? 24 : 0),
+                work.Height / layout.Rows - caption, options);
+            return factor * PrintScale.Density(options) / ratio;
+        }
         SetupCraftSketch.Outline? Sketch(SetupSlot slot)
         {
             int cam = slot.Camera == 8 ? 4 : slot.Camera;
-            var axes = visible.Axes(slot) ?? DrawingPlacements.Axes(new(0, cam, 0, 0));
+            var axes = DrawingPlacements.PrintAxes(new(0, cam, 0, 0, Axes: visible.Axes(slot)), options);
             return setupSketch?.Project(axes, slot.Camera == 8);
         }
         var sketches = visible.Slots.ToDictionary(s => s.Camera, Sketch);
         bool SharesScale(SetupSlot slot) => !slot.Detached && StarterDrawings.Ortho(slot.Camera);
         float linkedScale = visible.Slots.Where(SharesScale).Select(s => sketches[s.Camera])
             .OfType<SetupCraftSketch.Outline>().Where(o => o.Faces.Length > 0)
-            .Select(Fit).DefaultIfEmpty(1).Min();
-        float Scale(SetupSlot slot, SetupCraftSketch.Outline outline) => SharesScale(slot) ? linkedScale : Fit(outline);
+            .Select(o => Fit(o, false)).DefaultIfEmpty(1).Min();
+        float Scale(SetupSlot slot, SetupCraftSketch.Outline outline) => SharesScale(slot) ? linkedScale : Fit(outline, slot.Camera == 8);
         float radius = Math.Max(2, Math.Min(cellSize.X, cellSize.Y - 26) * .32f);
         float2 Center(SetupSlot slot) => Corner(slot.Cell) + cellSize * .5f;
         float2 HalfExtent(SetupSlot slot) =>

@@ -19,10 +19,12 @@ sealed record LeaderPoint(float X, float Y)
 }
 sealed record PartLabel(int Id, int ViewId, int PartId, string Text, float X, float Y, bool Visible = true, LeaderTip Tip = LeaderTip.Dot, LeaderLine Line = LeaderLine.Dotted,
     LeaderPoint? Attachment = null, LeaderPoint? Socket = null, bool ManualPlacement = false, bool FlagNote = false, string? Key = null, bool AttachmentPinned = false, bool ShowQuantity = false, int Quantity = 1, int FlagnoteNumber = 0,
-    LabelSymbol Symbol = LabelSymbol.Square, bool FullText = false)
+    LabelSymbol Symbol = LabelSymbol.Square, bool FullText = false, int TextPercent = 100)
 {
 
 
+    internal int FontSize => AnnotationText.Font * TextPercent / 100;
+    internal int LineHeight => AnnotationText.Leading * TextPercent / 100;
     public PartLabel MoveTo(float x, float y) => this with { X = x, Y = y, ManualPlacement = true, Socket = null, Attachment = AttachmentPinned ? Attachment : null };
 }
 sealed record LabelGeometry(PartLabel Label, Box TextBox, string[] Lines, Vector2 Start, Vector2 End);
@@ -45,22 +47,23 @@ static class AnnotationText
         string line = "";
         foreach (string word in Clean(text, limit).Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
-            string rest = word;
-            if (line.Length > 0 && line.Length + rest.Length + 1 > columns)
+            int offset = 0;
+            if (line.Length > 0 && line.Length + word.Length + 1 > columns)
             {
                 result.Add(line);
                 line = "";
             }
-            while (rest.Length > columns)
+            while (word.Length - offset > columns)
             {
                 if (line.Length > 0)
                 {
                     result.Add(line);
                     line = "";
                 }
-                result.Add(rest[..columns]);
-                rest = rest[columns..];
+                result.Add(word.Substring(offset, columns));
+                offset += columns;
             }
+            string rest = word[offset..];
             line = line.Length == 0 ? rest : line + " " + rest;
         }
         if (line.Length > 0)
@@ -73,20 +76,21 @@ static class AnnotationText
     {
         if (label.Key is { } key)
         {
-            float width = Math.Max(54, key.Length * Font * .62f + 20);
+            int font = label.FontSize;
+            float width = Math.Max(54 * label.TextPercent / 100, key.Length * font * .62f + 20);
             if (label.Symbol == LabelSymbol.Circle)
             {
-                float diameter = MathF.Ceiling(new Vector2(key.Length * NativeText.MonoWidth(Font), Font).Length() + 14);
+                float diameter = MathF.Ceiling(new Vector2(key.Length * NativeText.MonoWidth(font), font).Length() + 14);
                 return new(label.X, label.Y, Math.Max(54, diameter), Math.Max(54, diameter));
             }
-            return new(label.X, label.Y, width + (label.Symbol == LabelSymbol.Flag ? FlagPointDepth : 0), 50);
+            return new(label.X, label.Y, width + (label.Symbol == LabelSymbol.Flag ? FlagPointDepth : 0), 50 * label.TextPercent / 100);
         }
         var lines = Lines(label);
-        return new(label.X, label.Y, lines.Max(l => l.Length) * NativeText.MonoWidth(Font) + 6, (lines.Length - 1) * Leading + Font);
+        return new(label.X, label.Y, lines.Max(l => l.Length) * NativeText.MonoWidth(label.FontSize) + 6, (lines.Length - 1) * label.LineHeight + label.FontSize);
     }
 
 
-    public static string[] Lines(PartLabel label) => label.Key != null ? [label.Key] : Wrap(label.Text + (!label.FlagNote && label.ShowQuantity && label.Quantity > 1 ? $" (QTY {label.Quantity})" : ""), limit: 100);
+    public static string[] Lines(PartLabel label) => label.Key != null ? [label.Key] : Wrap(label.Text + (!label.FlagNote && label.ShowQuantity && label.Quantity > 1 ? $" (QTY {label.Quantity})" : ""), limit: label.FlagNote ? int.MaxValue : 100);
 
     const float FlagPointDepth = 18;
 
@@ -99,7 +103,7 @@ static class AnnotationText
         float center = box.Center.X;
         if (label.Symbol == LabelSymbol.Flag)
             center += FlagPoint(box, part).X == box.X ? FlagPointDepth / 2 : -FlagPointDepth / 2;
-        return new(center - key.Length * Font * .31f, box.Center.Y - 19);
+        return new(center - key.Length * label.FontSize * .31f, box.Center.Y - label.LineHeight / 2f);
     }
 
     public static Vector2[] SymbolOutline(LabelSymbol symbol, Box box, Vector2 part)
@@ -472,7 +476,7 @@ sealed class AnnotationDocument
     readonly List<DrawingContent> undo = [], redo = [];
 
 
-    public DrawingContent Snapshot() => new DrawingContent(Labels, Details, Tables, Scene.Captions, Scene.Dimensions, Scene.Kittens, Scene.Poses, Scene.Specs, Scene.FreeText, Scene.Drawing, Scene.Options) { WearMarks = Scene.WearMarks }.Copy();
+    public DrawingContent Snapshot() => new DrawingContent(Labels, Details, Tables, Scene.Captions, Scene.Dimensions, Scene.Kittens, Scene.Poses, Scene.Specs, Scene.FreeText, Scene.Drawing, Scene.Options) { WearMarks = Scene.WearMarks, Shelves = Scene.Shelves }.Copy();
 
     public AnnotationDocument Fork() => new(this);
 
@@ -517,7 +521,7 @@ sealed class AnnotationDocument
     public void Rebind(RenderScene scene, PartLabel[] labels, ExplodedDetail[] details, bool remember = true)
     {
         labels = PrintTables.ResolveLabelKeys(scene, labels);
-        if (remember && (!Details.SequenceEqual(details) || !Labels.SequenceEqual(labels) || Tables != scene.Tables || !Scene.Captions.SequenceEqual(scene.Captions) || !Scene.Dimensions.SequenceEqual(scene.Dimensions) || !Scene.Kittens.SequenceEqual(scene.Kittens) || !Scene.Poses.SequenceEqual(scene.Poses) || !Scene.Specs.SequenceEqual(scene.Specs) || !Scene.FreeText.SequenceEqual(scene.FreeText) || !Scene.WearMarks.SequenceEqual(scene.WearMarks) || Scene.Drawing != scene.Drawing || Scene.Options != scene.Options))
+        if (remember && (!Details.SequenceEqual(details) || !Labels.SequenceEqual(labels) || Tables != scene.Tables || !Scene.Captions.SequenceEqual(scene.Captions) || !Scene.Dimensions.SequenceEqual(scene.Dimensions) || !Scene.Kittens.SequenceEqual(scene.Kittens) || !Scene.Poses.SequenceEqual(scene.Poses) || !Scene.Specs.SequenceEqual(scene.Specs) || !Scene.FreeText.SequenceEqual(scene.FreeText) || !Scene.Shelves.SequenceEqual(scene.Shelves) || !Scene.WearMarks.SequenceEqual(scene.WearMarks) || Scene.Drawing != scene.Drawing || Scene.Options != scene.Options))
             Remember();
         Scene = scene;
         Tables = scene.Tables;
@@ -532,7 +536,7 @@ sealed class AnnotationDocument
 
     public void Regenerate(RenderScene scene, PartLabel[] labels, ExplodedDetail[] details, bool sourceChanged = false)
     {
-        bool paperChange = Scene.Options.OutputPage != scene.Options.OutputPage;
+        bool paperChange = !Scene.Options.SamePaper(scene.Options);
         Rebind(scene, labels, details);
         if (sourceChanged || !paperChange)
         {
@@ -590,7 +594,7 @@ sealed class AnnotationDocument
             return;
         redo.Add(Snapshot());
         var state = undo[^1];
-        bool changedPaper = Scene.Options.OutputPage != state.Options.OutputPage;
+        bool changedPaper = !Scene.Options.SamePaper(state.Options);
         Labels = state.Labels;
         Details = state.Details;
         Tables = state.Tables;
@@ -610,7 +614,7 @@ sealed class AnnotationDocument
             return;
         undo.Add(Snapshot());
         var state = redo[^1];
-        bool changedPaper = Scene.Options.OutputPage != state.Options.OutputPage;
+        bool changedPaper = !Scene.Options.SamePaper(state.Options);
         Labels = state.Labels;
         Details = state.Details;
         Tables = state.Tables;
@@ -644,9 +648,9 @@ sealed class AnnotationDocument
         }
         reason = "Drag or click to place the label anywhere on the sheet. Right-click to cancel.";
         int flagNumber = note == null ? 0 : FlagnoteNumbers.Next(Labels);
-        return new(nextId, viewId, partId, AnnotationText.Clean(note ?? Scene.Parts.Single(p => p.Id == partId).Name), 0, 0, Tip: tip, Line: line, ManualPlacement: true, FlagNote: note != null,
+        return new(nextId, viewId, partId, AnnotationText.Clean(note ?? Scene.Parts.Single(p => p.Id == partId).Name, note == null ? 80 : int.MaxValue), 0, 0, Tip: tip, Line: line, ManualPlacement: true, FlagNote: note != null,
             Key: note != null ? (Scene.Options.FlagTable ? $"F{flagNumber}" : null) : (Scene.Options.PartsTable ? PrintTables.PartKey(Scene, partId) : null),
-            Quantity: note == null ? LabelQuantities.Count(Scene, viewId, partId) : 1, FlagnoteNumber: flagNumber, Symbol: symbol);
+            Quantity: note == null ? LabelQuantities.Count(Scene, viewId, partId) : 1, FlagnoteNumber: flagNumber, Symbol: symbol, TextPercent: Scene.Options.LabelPercent);
     }
 
 
@@ -790,11 +794,11 @@ static class AnnotationPainting
                     canvas.Line((int)a.X, (int)a.Y, (int)b.X, (int)b.Y, 1);
                 }
                 var origin = AnnotationText.TextOrigin(route.Label, route.TextBox, route.End);
-                canvas.Text(key, (int)origin.X, (int)origin.Y, AnnotationText.Font, 1);
+                canvas.Text(key, (int)origin.X, (int)origin.Y, route.Label.FontSize, 1);
             }
             else
                 for (int i = 0; i < route.Lines.Length; i++)
-                    canvas.Text(route.Lines[i], (int)route.TextBox.X, (int)route.TextBox.Y + i * AnnotationText.Leading, AnnotationText.Font, 1);
+                    canvas.Text(route.Lines[i], (int)route.TextBox.X, (int)route.TextBox.Y + i * route.Label.LineHeight, route.Label.FontSize, 1);
         }
         canvas.HitTarget = null;
         PrintTables.Paint(canvas, scene, labels);
@@ -814,11 +818,12 @@ static class AnnotationPainting
                 if (ratio != titleScale)
                 {
                     string scale = "SCALE " + ratio;
-                    canvas.Text(scale, (int)(caption.Bounds.Center.X - scale.Length * NativeText.MonoWidth(15) / 2), (int)caption.Bounds.Bottom + 4, 15, 1);
+                    canvas.Text(scale, (int)(caption.Bounds.Center.X - scale.Length * NativeText.MonoWidth(scene.Options.ScaleFont) / 2), (int)caption.Bounds.Bottom + 4, scene.Options.ScaleFont, 1);
                 }
             }
         }
         TextBoxPlacement.Validate(scene, labels, routes, specLeaders ?? []);
+        ShelfPainting.Paint(canvas, scene.Shelves, scene.Options);
         FreeTextPainting.Paint(canvas, scene.FreeText);
         NativeText.Apply(canvas.Pixels, scene.Width, scene.Height, canvas.Runs);
         token.ThrowIfCancellationRequested();

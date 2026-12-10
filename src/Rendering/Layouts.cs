@@ -34,6 +34,13 @@ sealed class RenderScene
     }
 
     public Vector2[] BaseLettering { get; set; } = [];
+    public IconShelf[] Shelves { get; private set; } = [];
+    public RenderScene WithShelves(IconShelf[] shelves)
+    {
+        var copy = (RenderScene)MemberwiseClone();
+        copy.Shelves = shelves;
+        return copy;
+    }
     public WearMark[] WearMarks { get; private set; } = [];
     public RenderScene WithWear(WearMark[] marks)
     {
@@ -621,7 +628,7 @@ static class SheetLayout
             if (options.Captions && (options.Layout != 0 || options.Boxes != null || options.Drawing != null) && right >= left)
             {
                 var occupied = new Box(view.Bounds.X + left, view.Bounds.Y + top, right - left + 1, bottom - top + 1);
-                var caption = ViewCaption.Place(view, occupied);
+                var caption = ViewCaption.Place(view, occupied, options.ViewCaptionFont);
                 captions.Add(new(view.Id, view.Name, occupied, caption.Bounds, caption.FontSize));
             }
         }

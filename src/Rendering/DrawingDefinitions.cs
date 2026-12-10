@@ -17,7 +17,7 @@ sealed record ScopeDefinition(uint? Root, ImmutableArray<JointKey> Cuts, Immutab
     ImmutableArray<uint>? VisibleParts = null, ImmutableArray<uint>? RemovedBranches = null);
 sealed record ViewDefinition(int Id, int Camera, Box Bounds, float Ratio, int? Parent = null,
     int? Group = null, bool Exploded = false, ViewAxes? Axes = null, ScopeDefinition? Scope = null,
-    bool NeedsScopeBinding = false, int Alignment = 0, int RollDirection = -1, int ProjectionAngle = 3);
+    bool NeedsScopeBinding = false, int Alignment = 0, int RollDirection = -1, int ProjectionAngle = 3, bool FeatureDetail = false);
 sealed record ProjectionGroup(int Id, int Primary, ImmutableArray<int> Members, float Ratio);
 sealed record DrawingLayout(ImmutableArray<ViewDefinition> Views, ImmutableArray<ProjectionGroup> Groups,
     ImmutableArray<DrawingObject> Layers);
@@ -79,7 +79,7 @@ static class DrawingDefinitions
         }
         foreach (var detail in content.Details)
             views.Add(new(detail.ViewId, detail.View, detail.Bounds, detail.Sizing?.Ratio ?? drawing.Ratio,
-                Exploded: true, Scope: detail.Selection ?? new(detail.Scope, [], [])));
+                Exploded: true, Scope: detail.Selection ?? new(detail.Scope, [], []), FeatureDetail: detail.Magnification != null));
         var layers = views.Select(v => new DrawingObject(DrawingObjectKind.View, v.Id))
             .Concat(content.Labels.Select(l => new DrawingObject(DrawingObjectKind.Label, l.Id)))
             .Concat(content.FreeText.Select(t => new DrawingObject(DrawingObjectKind.Text, t.Id)))
@@ -103,25 +103,36 @@ static class DrawingDefinitions
                 .Select(p => new PartBinding(p.Id, p.NodeId!.Value, p.TemplateId)).ToImmutableArray());
     }
 
-    public static LayoutTemplate ToTemplate(DrawingDefinition drawing)
+    public static LayoutTemplate ToTemplate(DrawingDefinition drawing, PrintOptions? sourceOptions = null)
     {
         // Template positions are relative to the output. No source IDs, labels,
         // appearance, asset/identity or output settings enter this schema.
-        var views = drawing.Layout.Views.Select(v => v with
+        bool parts = drawing.Layout.Layers.Any(l => l.Kind == DrawingObjectKind.PartsTable);
+        bool flags = drawing.Layout.Layers.Any(l => l.Kind == DrawingObjectKind.FlagTable);
+        var reusableViews = drawing.Layout.Views.Where(v => !v.FeatureDetail).Select(v =>
+            (parts || flags) && !v.Exploded && sourceOptions?.Captions == true
+                ? v with { Bounds = v.Bounds with { Height = v.Bounds.Height + ViewCaption.Band } } : v).ToArray();
+        var area = new Box(0, 0, drawing.Output.CanvasWidth, drawing.Output.CanvasHeight);
+        if ((parts || flags) && sourceOptions != null)
+            area = ProjectionGroups.Bounds(reusableViews.Select(v => v.Bounds).Append(PageLayout.TemplateArea(sourceOptions)));
+        var views = reusableViews.Select(v => v with
         {
-            Bounds = new(v.Bounds.X / drawing.Output.CanvasWidth, v.Bounds.Y / drawing.Output.CanvasHeight,
-                v.Bounds.Width / drawing.Output.CanvasWidth, v.Bounds.Height / drawing.Output.CanvasHeight),
+            Bounds = new((v.Bounds.X - area.X) / area.Width, (v.Bounds.Y - area.Y) / area.Height,
+                v.Bounds.Width / area.Width, v.Bounds.Height / area.Height),
             NeedsScopeBinding = v.Scope != null, Scope = null
         }).ToImmutableArray();
+        var reusable = views.Select(v => v.Id).ToHashSet();
         return new(1, "pawprints.layout", new(views, drawing.Layout.Groups,
-            drawing.Layout.Layers.Where(l => l.Kind == DrawingObjectKind.View).ToImmutableArray()));
+            drawing.Layout.Layers.Where(l => l.Kind == DrawingObjectKind.View && reusable.Contains(l.Id)).ToImmutableArray()),
+            drawing.Output.CanvasWidth / (float)drawing.Output.CanvasHeight, parts, flags);
     }
 }
 
 // Internal schema drafts, not user Save/Open. Full migration of legacy detail
 // parameters, captions, scale references and missing assets is an S07 gate.
 sealed record DrawingProjectDraft(int Version, string Kind, DrawingDefinition Drawing);
-sealed record LayoutTemplate(int Version, string Kind, DrawingLayout Layout);
+sealed record LayoutTemplate(int Version, string Kind, DrawingLayout Layout, float? SourceAspect = null,
+    bool PartsTable = false, bool FlagTable = false);
 static class DrawingSchemas
 {
     public const int MaxBytes = 2 * 1024 * 1024;
@@ -179,6 +190,8 @@ static class DrawingSchemas
     static void ValidateTemplate(LayoutTemplate template)
     {
         if (template.Version != 1 || template.Kind != "pawprints.layout") throw new InvalidDataException("Unsupported template schema.");
+        if (template.SourceAspect is { } aspect && (!float.IsFinite(aspect) || aspect <= 0))
+            throw new InvalidDataException("Invalid template sheet proportions.");
         ValidateLayout(template.Layout, true);
     }
     static void ValidateLayout(DrawingLayout layout, bool template)

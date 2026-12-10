@@ -78,11 +78,13 @@ static class CompositionRegeneration
             }).ToArray();
         var tables = new TableLayout(Table(before.Tables.Parts, 0), Table(before.Tables.Flagnotes, 1));
         var captions = after.Captions.Select(c => before.Captions.FirstOrDefault(old => old.ViewId == c.ViewId && old.Text == c.Text) is { } old
-            ? ViewCaption.Resize(c, after.Views.Single(v => v.Id == c.ViewId), old.FontSize) : c).ToArray();
+            ? ViewCaption.Resize(c, after.Views.Single(v => v.Id == c.ViewId),
+                (int)MathF.Round(old.FontSize * (float)fresh.Options.ViewCaptionFont / previous.Options.ViewCaptionFont)) : c).ToArray();
         var details = previous.Details.Select(d => refresh?.Detail(d) ?? d)
             .Select(d => d with
             {
-                Bounds = !repaging && d.SourceIssue != DetailSourceIssue.None ? d.Bounds
+                Magnification = previous.Options.FrontDirection != fresh.Options.FrontDirection ? d.Magnification?.FollowFront(before, after) : d.Magnification,
+                Bounds = !repaging && (fresh.Options.FreeLayout || d.SourceIssue != DetailSourceIssue.None) ? d.Bounds
                     : ExplodedPainting.ClampFrame(MapBox(d.Bounds), fresh.Options),
                 Camera = reuseDetailPixels ? d.Camera : null
             }).ToArray();
@@ -128,7 +130,7 @@ static class CompositionRegeneration
             Scene = composed.Scene!.WithDimensions(before.Dimensions.Select(d => d.X is { } x ? HeightDimensions.Move(composed.Scene!, d, MapPoint(d.ViewId, x, 0).X) : d).ToArray())
         };
         after = composed.Scene!;
-        after = after.WithWear(before.WearMarks).WithKittens([], before.KittenModel);
+        after = after.WithShelves(before.Shelves.Select(s => s.Fit(fresh.Options)).ToArray()).WithWear(before.WearMarks).WithKittens([], before.KittenModel);
         after = after.WithKittens(before.Kittens.Select(k => KittenReferences.Clamp(after, k with { X = k.X * sx, Y = k.Y * sy })).ToArray());
         after = after.WithSpecs(specs);
         after = after.WithFreeText(before.FreeText.Select(b => FreeTextPainting.Fit(b with { Bounds = MapBox(b.Bounds) }, fresh.Options)).ToArray());

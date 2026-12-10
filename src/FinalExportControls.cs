@@ -87,7 +87,7 @@ public sealed partial class BlueprintMod
         if (issuing == null)
         {
             Action restart = () => WriteFinal(image);
-            SubmitDrawing("save PNG", restart, restart);
+            SubmitDrawing("export PNG", restart, restart);
             return;
         }
         var folder = exportFolder;
@@ -96,7 +96,7 @@ public sealed partial class BlueprintMod
         long retained = RenderMemory.Retained(sheet, basePrint);
         foreach (var png in new[] { image, finalOriginal, finalCopy }.OfType<FinalPng>().Distinct())
             retained = checked(retained + png.Rgb.LongLength + png.Encoded.Array!.LongLength);
-        RunExport(ExportAction.Write, "Saving PNG", token =>
+        RunExport(ExportAction.Write, "Exporting PNG", token =>
         {
             DrawingMemory.Current.Require("publish PNG", 65536, retained);
             return new(image, image.Stage(folder, title, token));
@@ -220,7 +220,7 @@ public sealed partial class BlueprintMod
             if (ExportTarget > 0) ImGui.Text($"Target {ExportTarget:N0} bytes");
             if (finalCopy != null) ImGui.Text($"Smaller copy   {Describe(displayed)}");
             ImGui.BeginDisabled(busy);
-            if (ImGui.Button("Save original")) WriteFinal(original);
+            if (ImGui.Button("Export original")) WriteFinal(original);
             if (ExportTarget > 0 && original.Encoded.Count > ExportTarget)
             {
                 ImGui.SameLine();
@@ -230,7 +230,7 @@ public sealed partial class BlueprintMod
                     if (ImGui.Button("Prepare smaller copy"))
                         BeginSmallerCopy(original, target);
                 }
-                else if (ImGui.Button("Save smaller copy")) WriteFinal(finalCopy);
+                else if (ImGui.Button("Export smaller copy")) WriteFinal(finalCopy);
             }
             ImGui.SameLine();
             ImGui.Checkbox("Actual pixels", ref actualPixels);

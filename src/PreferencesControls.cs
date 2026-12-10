@@ -34,7 +34,7 @@ public sealed partial class BlueprintMod
             livePreviewGate.Reset();
             SaveProfileSettings(profileDefaults with { LivePreviewUpdates = livePreviewUpdates });
         }
-        PrintUiStyle.Help("Redraws the sheet as you change settings. On large craft this can use extra memory and slow the editor. Leave it off to update with Generate PawPrint.");
+        PrintUiStyle.Help("Redraws the sheet as you change settings. On large craft this can use extra memory and slow the editor. With live preview off, switching settings tabs applies pending changes.");
         ImGui.BeginDisabled(ControlsLocked);
         if (ImGui.Checkbox("Show title block", ref titleBlockVisible))
             RefreshTitleBlock();

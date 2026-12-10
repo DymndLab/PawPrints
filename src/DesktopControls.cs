@@ -4,6 +4,9 @@ namespace Blueprint;
 
 public sealed partial class BlueprintMod
 {
+    static DesktopInsets wallpaperInsets;
+    static DesktopIcons? wallpaperIcons;
+    static readonly TaskbarEditor sheetTaskbar = new();
     static int outputTarget = 1;
     static readonly string[] OutputNames = ["Desktop Background", "Image"];
     static readonly string[] DesktopNames = ["1920 x 1080 — Full HD", "2560 x 1440 — QHD", "3840 x 2160 — 4K", "3440 x 1440 — Ultrawide", "5120 x 1440 — Super ultrawide", "Custom pixels"];
@@ -26,12 +29,19 @@ public sealed partial class BlueprintMod
         if (target == outputTarget) return;
         if (outputTarget == 1) lastImageSize = CurrentOutputSize;
         outputTarget = target;
-        if (outputTarget == 0) ApplyDesktopPreset();
+        if (outputTarget == 0)
+        {
+            wallpaperInsets = DesktopInsets.Taskbar(TaskbarEdge.Bottom);
+            ApplyDesktopPreset();
+        }
         else SetOutputSize(lastImageSize);
     }
 
     sealed class OutputSelection(DrawingOutput output, PageSize size)
     {
+        public TaskbarEditor Taskbar = new();
+        public DesktopInsets Insets;
+        public DesktopIcons? Icons;
         public DrawingOutput Output = output;
         public PageSize Size = size;
         public PageSize Image = output == DrawingOutput.Image ? size : ImagePresets.Default;
@@ -52,6 +62,9 @@ public sealed partial class BlueprintMod
         var output = outputTarget == 0 ? DrawingOutput.DesktopBackground : DrawingOutput.Image;
         var choice = new OutputSelection(output, before)
         {
+            Taskbar = sheetTaskbar,
+            Icons = wallpaperIcons,
+            Insets = wallpaperInsets,
             Preset = desktopPreset,
             WidthEdit = customWidthEdit,
             HeightEdit = customHeightEdit,
@@ -60,6 +73,8 @@ public sealed partial class BlueprintMod
         };
         DrawOutputChoices(choice);
         outputTarget = choice.Output == DrawingOutput.DesktopBackground ? 0 : 1;
+        wallpaperInsets = choice.Insets;
+        wallpaperIcons = choice.Icons;
         desktopPreset = choice.Preset;
         lastImageSize = choice.Image;
         lastCustomDesktop = choice.Desktop;
@@ -76,6 +91,8 @@ public sealed partial class BlueprintMod
             if (choice.Output == DrawingOutput.Image) choice.Image = choice.Size;
             choice.Output = target == 0 ? DrawingOutput.DesktopBackground : DrawingOutput.Image;
             choice.Size = target == 0 ? DesktopSize(choice) : choice.Image;
+            choice.Insets = target == 0 ? DesktopInsets.Taskbar(TaskbarEdge.Bottom) : default;
+            choice.Taskbar.Reset();
             choice.WidthEdit = choice.Size.Width;
             choice.HeightEdit = choice.Size.Height;
         }
@@ -88,6 +105,7 @@ public sealed partial class BlueprintMod
                 choice.WidthEdit = choice.Size.Width;
                 choice.HeightEdit = choice.Size.Height;
             }
+            if (OperatingSystem.IsWindows()) DrawDisplayReader(choice);
             if (choice.Preset == DesktopSizes.Length)
             {
                 string width = SetupLabel("Width px", stackedLabels);
@@ -102,6 +120,7 @@ public sealed partial class BlueprintMod
                     catch (InvalidOperationException error) { ReportFailure("Invalid page size: " + error.Message); }
                 }
             }
+            DrawTaskbarSettings(choice);
             ImGui.Text($"PNG: {choice.Size.Width} x {choice.Size.Height} pixels");
             return;
         }
@@ -119,6 +138,34 @@ public sealed partial class BlueprintMod
         if (preset < 0) sizes = [.. sizes, $"{choice.Size.Width} x {choice.Size.Height}"];
         if (ImGui.Combo(SetupLabel("Size", stackedLabels), ref selected, sizes, sizes.Length) && selected < presetCount)
             choice.Size = ImagePresets.Size(orientation, selected);
+    }
+
+    static void DrawDisplayReader(OutputSelection choice)
+    {
+        var editor = choice.Taskbar;
+        if (ImGui.Button("Read displays from Windows"))
+        {
+            editor.Displays = DesktopCalibration.Displays();
+            if (editor.Displays.FirstOrDefault() is { } primary) MatchDisplay(choice, primary);
+            else status = "Windows display dimensions are unavailable.";
+        }
+        PrintUiStyle.Help("Read monitor dimensions and work areas once. Sets the image size and matches the reserved space when enabled.");
+        if (editor.Displays.Length > 1 && ImGui.BeginCombo("Monitor", "Choose display"))
+        {
+            foreach (var display in editor.Displays)
+                if (ImGui.Selectable(display.Name)) MatchDisplay(choice, display);
+            ImGui.EndCombo();
+        }
+    }
+
+    static void MatchDisplay(OutputSelection choice, DesktopDisplay display)
+    {
+        choice.Desktop = choice.Size = display.Size;
+        choice.Preset = DesktopIndex(display.Size);
+        choice.WidthEdit = display.Size.Width;
+        choice.HeightEdit = display.Size.Height;
+        if (choice.Insets != default) choice.Insets = display.Insets;
+        choice.Taskbar.Remember(display.Insets);
     }
 
     static PageSize DesktopSize(OutputSelection choice) => choice.Preset < DesktopSizes.Length

@@ -23,6 +23,14 @@ static class ExplodedPainting
     public static Sheet Compose(Sheet original, Sheet displayed, ExplodedDetail[] details, PartLabel[] labels, CancellationToken token,
         bool moveLabels = false, TableLayout? tables = null, ViewCaptionMark[]? captions = null, bool reuseTiles = true,
         bool preserveDisplayedContent = true, RenderedDetail? placement = null)
+        => ComposeCore(original, displayed, details, labels, token, moveLabels, tables, captions, reuseTiles, preserveDisplayedContent, placement, false);
+
+    public static Sheet ComposeStarter(Sheet sheet, ExplodedDetail[] details, CancellationToken token) =>
+        ComposeCore(sheet, sheet, details, [], token, false, null, null, true, true, null, true);
+
+    static Sheet ComposeCore(Sheet original, Sheet displayed, ExplodedDetail[] details, PartLabel[] labels, CancellationToken token,
+        bool moveLabels, TableLayout? tables, ViewCaptionMark[]? captions, bool reuseTiles,
+        bool preserveDisplayedContent, RenderedDetail? placement, bool starterScale)
     {
         if (details.Length > Limit)
             throw new InvalidOperationException($"Up to {Limit} exploded details per sheet.");
@@ -32,6 +40,7 @@ static class ExplodedPainting
         int w = original.PixelWidth, h = original.PixelHeight;
         var colors = SheetLayout.Colors(original.Options.Theme);
         var canvas = new Canvas((byte[])baseline.BaseRgb.Clone(), w, h, colors.Ink);
+        SheetPaper? paper = null;
         var owners = (int[])baseline.Owners.Clone();
         var meshOwners = (int[])baseline.MeshOwners!.Clone();
         var viewOwners = Enumerable.Repeat(-1, w * h).ToArray();
@@ -47,18 +56,19 @@ static class ExplodedPainting
         var views = baseline.Views.ToList();
         string? titleScale = PrintScale.PrintedTitleScale(baseline.Views, original.Options);
         var reserved = baseline.Reserved.Where(b => !baseline.Captions.Any(c => c.Bounds == b)).ToList();
-        foreach (var detail in details)
+        foreach (var detail in details.OrderBy(d => d.Magnification != null))
         {
             token.ThrowIfCancellationRequested();
             CanvasBounds.Require(detail.Bounds);
             var previousTile = displayed.Scene?.Details.FirstOrDefault(d => d.Definition.Id == detail.Id);
-            if (detail.SourceIssue != DetailSourceIssue.None)
+            var parentTile = detail.Magnification != null ? rendered.SingleOrDefault(d => d.Definition.ViewId == detail.Magnification.Parent) : null;
+            if (detail.SourceIssue != DetailSourceIssue.None || parentTile?.Definition.SourceIssue is DetailSourceIssue.MissingRoot or DetailSourceIssue.ChangedScope)
             {
-                var unresolved = PaintUnresolved(canvas, detail, previousTile, token);
+                var unresolved = PaintUnresolved(canvas, detail.SourceIssue != DetailSourceIssue.None ? detail : detail with { SourceIssue = parentTile!.Definition.SourceIssue }, previousTile, token);
                 remainingPixels -= (long)unresolved.Pixels.Width * unresolved.Pixels.Height;
                 if (original.Options.FreeLayout) RenderMemory.RequireTilePixels(16_777_216 - remainingPixels, 16_777_216);
                 rendered.Add(unresolved);
-                views.Add(new(detail.ViewId, SheetLayout.ViewName(detail.ViewId), detail.Bounds, unresolved.Frame));
+                views.Add(new(detail.ViewId, detail.Heading, detail.Bounds, unresolved.Frame, detail.View));
                 reserved.Add(unresolved.CaptionBounds);
                 continue;
             }
@@ -74,16 +84,26 @@ static class ExplodedPainting
             // Moving a fitted detail pins its existing camera. That is still the
             // same projection and can reuse the cached geometry pixels.
             bool sameCamera = prior != null && (detail.Camera == prior.Definition.Camera || detail.Camera == prior.Frame);
-            var tile = prior != null && sameCamera && prior.Definition with
+            var parent = detail.Magnification is { } lens ? views.SingleOrDefault(v => v.Id == lens.Parent) : null;
+            if (detail.Magnification != null && parent?.Frame == null)
+                throw new InvalidDataException("The circular detail needs its source view.");
+            bool matching = prior != null && sameCamera && prior.Definition with
             {
                 Bounds = detail.Bounds,
                 Caption = detail.Caption,
+                CaptionFontSize = detail.CaptionFontSize,
+                SourceLetterSize = detail.SourceLetterSize,
                 Camera = detail.Camera
-            } == detail && prior.Pixels.Width == (int)detail.Bounds.Width - 24 && prior.Pixels.Height == (int)detail.Bounds.Height - CaptionSpace
-                ? prior with
-                {
-                    Definition = detail
-                } : ExplodedGeometry.Render(original.PoseSource is { } poseSource ? new ExplodedSource(PartPoses.Apply(poseSource, poses, detail.ViewId), source.Maps) : source, detail, token, original.Options, original.Options.FreeLayout ? remainingPixels : long.MaxValue);
+            } == detail && prior.Pixels.Width == (int)detail.Bounds.Width - 24 && prior.Pixels.Height == (int)detail.Bounds.Height - CaptionSpace;
+            if (detail.Magnification != null && matching)
+            {
+                var oldParent = displayed.Scene?.Views.FirstOrDefault(v => v.Id == parent!.Id);
+                matching = oldParent?.Frame == parent!.Frame && displayed.Options.Page == original.Options.Page &&
+                    ReferenceEquals(parentTile?.Pixels, displayed.Scene?.Details.FirstOrDefault(d => d.Definition.ViewId == parent.Id)?.Pixels);
+            }
+            var tile = matching ? prior! with { Definition = detail }
+                : detail.Magnification is { } magnification ? magnification.Render(original, parent!, parentTile, detail, token, remainingPixels)
+                : ExplodedGeometry.Render(original.PoseSource is { } poseSource ? new ExplodedSource(PartPoses.Apply(poseSource, poses, detail.ViewId), source.Maps) : source, detail, token, original.Options, original.Options.FreeLayout ? remainingPixels : long.MaxValue, starterScale);
             if (original.Options.FreeLayout)
             {
                 remainingPixels -= (long)tile.Pixels.Width * tile.Pixels.Height;
@@ -123,27 +143,36 @@ static class ExplodedPainting
             if (original.Options.FreeLayout)
                 foreach (var pair in ViewAnchors.Measure(tile.Pixels, tile.Groups.Select(g => partIds[g]).ToArray(), new(left, top, tile.Pixels.Width, tile.Pixels.Height), token))
                     fullVisuals[(detail.ViewId, pair.Key)] = pair.Value;
-            views.Add(new(detail.ViewId, SheetLayout.ViewName(detail.ViewId), new(left, top, tile.Pixels.Width, tile.Pixels.Height), tile.Frame));
-            string heading = SheetLayout.ViewName(detail.ViewId);
+            views.Add(new(detail.ViewId, detail.Heading, new(left, top, tile.Pixels.Width, tile.Pixels.Height), tile.Frame, detail.View));
+            if (detail.Magnification is { } callout)
+                callout.Mark(canvas, parent!, detail.Id, paper ??= new(w, h, colors.Paper, colors.Ink, original.Options), detail.LetterFont(original.Options));
+            string heading = detail.Heading;
             string caption = AnnotationText.Clean(detail.Caption, 60);
             int longest = Math.Max(heading.Length, caption.Length);
-            int font = original.Options.FreeLayout ? 32 : Math.Min(40, Math.Max(12, (int)((box.Width - 32) / Math.Max(1, longest * .62f))));
+            int font = detail.CaptionFontSize ?? original.Options.ViewCaptionFont;
             float center = inkLeft <= inkRight ? left + (inkLeft + inkRight) * .5f : box.Center.X;
             string ratio = PrintScale.Ratio(tile.Frame, original.Options);
-            string scale = ratio == titleScale ? "" : "SCALE " + ratio;
-            float textWidth = Math.Max(longest * NativeText.MonoWidth(font), scale.Length * NativeText.MonoWidth(15));
-            int captionY = top + Math.Max(0, inkBottom) + 18;
+            string scale = ratio == titleScale && detail.Magnification == null ? "" : "SCALE " + ratio;
+            int scaleFont = original.Options.ScaleFont;
+            float textWidth = Math.Max(longest * NativeText.MonoWidth(font), scale.Length * NativeText.MonoWidth(scaleFont));
+            int captionY = top + (detail.Magnification == null ? Math.Max(0, inkBottom) : tile.Pixels.Height) + 18;
+            if (detail.Magnification != null) center = box.Center.X;
             canvas.Text(heading, (int)(center - heading.Length * NativeText.MonoWidth(font) / 2), captionY, font, 1);
-            canvas.Text(caption, (int)(center - caption.Length * NativeText.MonoWidth(font) / 2), captionY + font + 4, font, 1);
+            int captionHeight = font + 4;
+            if (caption.Length > 0)
+            {
+                canvas.Text(caption, (int)(center - caption.Length * NativeText.MonoWidth(font) / 2), captionY + captionHeight, font, 1);
+                captionHeight += font + 4;
+            }
             if (scale.Length > 0)
-                canvas.Text(scale, (int)(center - scale.Length * NativeText.MonoWidth(15) / 2), captionY + 2 * font + 8, 15, 1);
-            var captionBounds = new Box(center - textWidth / 2, captionY, textWidth, 2 * font + (scale.Length > 0 ? 27 : 4));
+                canvas.Text(scale, (int)(center - scale.Length * NativeText.MonoWidth(scaleFont) / 2), captionY + captionHeight, scaleFont, 1);
+            var captionBounds = new Box(center - textWidth / 2, captionY, textWidth, captionHeight + (scale.Length > 0 ? scaleFont + 4 : -4));
             reserved.Add(captionBounds);
             rendered.Add(tile with
             {
                 CaptionBounds = captionBounds,
-                ScaleLabelBounds = scale.Length == 0 ? null : new Box((int)(center - scale.Length * NativeText.MonoWidth(15) / 2),
-                    captionY + 2 * font + 8, scale.Length * NativeText.MonoWidth(15), 19),
+                ScaleLabelBounds = scale.Length == 0 ? null : new Box((int)(center - scale.Length * NativeText.MonoWidth(original.Options.ScaleFont) / 2),
+                    captionY + captionHeight, scale.Length * NativeText.MonoWidth(scaleFont), scaleFont + 4),
                 CaptionFont = font,
                 GeometryBounds = inkRight < inkLeft ? new(left, top, 0, 0) : new(left + inkLeft, top + inkTop, inkRight - inkLeft + 1, inkBottom - inkTop + 1)
             });
@@ -160,7 +189,7 @@ static class ExplodedPainting
             ViewHeights = baseline.ViewHeights
         };
         var content = preserveDisplayedContent ? displayed.Scene : null;
-        scene = scene.WithWear(content?.WearMarks ?? []).WithTables(tables ?? content?.Tables ?? new()).WithCaptions(captions ?? content?.Captions ?? baseline.Captions);
+        scene = scene.WithShelves(content?.Shelves ?? []).WithWear(content?.WearMarks ?? []).WithTables(tables ?? content?.Tables ?? new()).WithCaptions(captions ?? content?.Captions ?? baseline.Captions);
         scene = scene.WithDimensions(content?.Dimensions ?? []).WithFreeText(content?.FreeText ?? []);
         var references = content?.Kittens.Where(k => k.SourceView is not (>= 1000) || details.Any(d => d.ViewId == k.SourceView));
         scene = scene.WithKittens(references?.ToArray() ?? [], content?.KittenModel);
@@ -237,7 +266,7 @@ static class ExplodedPainting
                 bottomInk = Math.Max(bottomInk, y);
             }
         }
-        string title = SheetLayout.ViewName(detail.ViewId) + " / " + AnnotationText.Clean(detail.Caption, 60);
+        string title = detail.Heading + " / " + AnnotationText.Clean(detail.Caption, 60);
         string warning = detail.SourceIssue == DetailSourceIssue.MissingRoot ? "ROOT PART DELETED" : "ASSEMBLY CONNECTION CHANGED";
         const int font = 28;
         var color = new Vector3(220, 156, 44);

@@ -63,7 +63,7 @@ The editor enables `PrintOptions.FreeLayout`. Collision advice is separate from 
 
 ## Profile storage
 
-`Storage/ProfileStorage.cs` resolves writable paths from KSA's already-resolved profile directory. Logos and title defaults live under `PawPrints/Logos`; the chosen export destination is stored in `PawPrints/export-settings.json`. Save PNG prompts for a destination when needed; missing destinations cause a save error instead of being recreated. Legacy mod-local data is copied without overwriting profile data or changing installed files. This keeps Borea-managed mod content separate from user data.
+`Storage/ProfileStorage.cs` resolves writable paths from KSA's already-resolved profile directory. Logos and title defaults live under `PawPrints/Logos`; the chosen export destination is stored in `PawPrints/export-settings.json`. Export PNG prompts for a destination when needed; missing destinations cause a save error instead of being recreated. Legacy mod-local data is copied without overwriting profile data or changing installed files. This keeps Borea-managed mod content separate from user data.
 
 ## Preview updates and text
 

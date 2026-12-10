@@ -72,7 +72,10 @@ public sealed partial class BlueprintMod
         var scene = document.Scene.WithOptions(options);
         var labels = document.Labels;
         var box = PrintTables.Bounds(scene, labels, id);
-        var clear = ClearPanelPlacement(box, PanelNeighbors(-1 - id), FrameLayout.Area(options), false,
+        var obstacles = PanelNeighbors(-1 - id)
+            .Concat(scene.Views.Select(v => CanvasObjects.ContentBounds(scene, labels, new(DrawingObjectKind.View, v.Id))))
+            .Concat(scene.Captions.Select(c => c.Bounds));
+        var clear = FrameLayout.Clear(box, obstacles, FrameLayout.Area(options), false,
             200, 100, FrameLayout.Gap, b => PrintTables.Font(scene, labels, id, b) > 0,
             boundary: PageLayout.TitleBounds(options));
         if (clear is not { } placed)
@@ -145,10 +148,10 @@ public sealed partial class BlueprintMod
             var tile = ExplodedGeometry.Render(new(assembly, source.Maps), detail, token, options);
             draftTile = tile;
             prepared = tile.Definition;
-            string heading = SheetLayout.ViewName(detail.ViewId), caption = AnnotationText.Clean(detail.Caption, 60);
+            string heading = detail.Heading, caption = AnnotationText.Clean(detail.Caption, 60);
             string scale = "SCALE " + PrintScale.Ratio(tile.Frame, options);
-            int font = 32;
-            float textWidth = Math.Max(Math.Max(heading.Length, caption.Length) * NativeText.MonoWidth(font), scale.Length * NativeText.MonoWidth(15));
+            int font = detail.CaptionFontSize ?? options.ViewCaptionFont;
+            float textWidth = Math.Max(Math.Max(heading.Length, caption.Length) * NativeText.MonoWidth(font), scale.Length * NativeText.MonoWidth(options.ScaleFont));
             int width = (int)MathF.Ceiling(Math.Max(prepared.Bounds.Width, textWidth + 16));
             int height = (int)MathF.Ceiling(prepared.Bounds.Height);
             previewInset = MathF.Floor((width - prepared.Bounds.Width) / 2);
@@ -173,7 +176,7 @@ public sealed partial class BlueprintMod
             int captionY = 12 + Math.Max(0, bottom) + 18;
             canvas.Text(heading, (int)(center - heading.Length * NativeText.MonoWidth(font) / 2), captionY, font, 1);
             canvas.Text(caption, (int)(center - caption.Length * NativeText.MonoWidth(font) / 2), captionY + font + 4, font, 1);
-            canvas.Text(scale, (int)(center - scale.Length * NativeText.MonoWidth(15) / 2), captionY + 2 * font + 8, 15, 1);
+            canvas.Text(scale, (int)(center - scale.Length * NativeText.MonoWidth(options.ScaleFont) / 2), captionY + 2 * font + 8, options.ScaleFont, 1);
             NativeText.Apply(canvas.Pixels, width, height, canvas.Runs);
             var rgba = PlacementPreviews.TintView(canvas.Pixels, options.Theme);
             return new PlacementPreview(width, height, rgba, new(0, 0, width, height), new(center, captionY + font));

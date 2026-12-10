@@ -23,6 +23,11 @@ sealed record ExplodedDetail(int Id, uint Scope, Box Bounds, string Caption, int
     bool Guides = true, uint[]? Expanded = null, ExplodedGroup[]? Groups = null, ProjectionFrame? Camera = null, uint? Seed = null, DetailSizing? Sizing = null, LeaderLine GuideLine = LeaderLine.Dotted)
 {
     public ScopeDefinition? Selection { get; init; }
+    public CircularDetail? Magnification { get; init; }
+    public int? CaptionFontSize { get; init; }
+    public int? SourceLetterSize { get; init; }
+    public int LetterFont(PrintOptions options) => SourceLetterSize ?? options.ViewCaptionFont;
+    public string Heading => (Magnification == null ? "EXPLODED DETAIL " : "DETAIL ") + (char)('A' + Id - 1);
     public DetailSourceIssue SourceIssue { get; init; }
     public int ViewId => 1000 + Id;
 }
@@ -465,7 +470,7 @@ static class ExplodedGeometry
     }
 
 
-    public static RenderedDetail Render(ExplodedSource source, ExplodedDetail detail, CancellationToken token, PrintOptions? options = null, long remainingPixels = 16_777_216)
+    public static RenderedDetail Render(ExplodedSource source, ExplodedDetail detail, CancellationToken token, PrintOptions? options = null, long remainingPixels = 16_777_216, bool starterScale = false)
     {
         token.ThrowIfCancellationRequested();
         var geometry = Build(source.Assembly, detail);
@@ -474,12 +479,15 @@ static class ExplodedGeometry
         var points = geometry.Capture.Meshes.SelectMany(m => m.WorldVertices()).ToArray();
         var center = (points.Aggregate(new Vector3(float.PositiveInfinity), Vector3.Min) + points.Aggregate(new Vector3(float.NegativeInfinity), Vector3.Max)) * .5f;
         float dx = points.Max(p => Math.Abs(Vector3.Dot(p - center, basis.Right))) * 2, dy = points.Max(p => Math.Abs(Vector3.Dot(p - center, basis.Up))) * 2;
+        float FitScale(float maximum, PrintOptions print) => starterScale
+            ? PrintScale.Density(print) / PrintScale.PlacementRatio(PrintScale.Density(print) / (double)maximum)
+            : PrintScale.FitScale(maximum, print);
         ProjectionFrame frame;
         DetailSizing effectiveSizing;
         if (options?.FreeLayout == true)
         {
             float fit = Math.Min((w - 32) / Math.Max(dx, .001f), (h - 32) / Math.Max(dy, .001f));
-            fit = PrintScale.FitScale(Math.Max(.000001f, fit), options);
+            fit = FitScale(Math.Max(.000001f, fit), options);
             var requestedFree = detail.Sizing is { } supplied ? supplied with
             {
                 Center = supplied.Center ?? center
@@ -523,7 +531,7 @@ static class ExplodedGeometry
             if (options != null)
                 frame = frame with
                 {
-                    Scale = PrintScale.FitScale(frame.Scale, options)
+                    Scale = FitScale(frame.Scale, options)
                 };
 
             effectiveSizing = new(PrintScale.Density(options ?? new()) / frame.Scale, frame.Scale, frame.Center, w, h);

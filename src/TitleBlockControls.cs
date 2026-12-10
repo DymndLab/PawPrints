@@ -26,7 +26,8 @@ public sealed partial class BlueprintMod
     static NewDrawingDraft? logoDraftOwner;
     static AnnotationDocument? logoDocumentOwner;
     static int creatorInitialsSize = 100, approverInitialsSize = 92;
-    static TitleBlockData TitleData => new(companyText.ToString(), creatorText.ToString(), creatorInitials.ToString(), drawDate.ToString(), approverText.ToString(), approverInitials.ToString(), approvalDate.ToString(), 4, selectedLogo, InitialsFont.Names[initialsChoice], InitialsFont.Names[approverStyleChoice], string.IsNullOrWhiteSpace(drawingTitle.ToString()) ? titleCraft ?? "" : drawingTitle.ToString(), drawingSubtitle.ToString(), drawingRevision.ToString(), calculateScale ? "" : string.IsNullOrWhiteSpace(drawingScale.ToString()) ? "NOT TO SCALE" : drawingScale.ToString(), creatorInitialsSize, approverInitialsSize);
+    static int? creatorInitialsPixels, approverInitialsPixels;
+    static TitleBlockData TitleData => new(companyText.ToString(), creatorText.ToString(), creatorInitials.ToString(), drawDate.ToString(), approverText.ToString(), approverInitials.ToString(), approvalDate.ToString(), 4, selectedLogo, InitialsFont.Names[initialsChoice], InitialsFont.Names[approverStyleChoice], string.IsNullOrWhiteSpace(drawingTitle.ToString()) ? titleCraft ?? "" : drawingTitle.ToString(), drawingSubtitle.ToString(), drawingRevision.ToString(), calculateScale ? "" : string.IsNullOrWhiteSpace(drawingScale.ToString()) ? "NOT TO SCALE" : drawingScale.ToString(), creatorInitialsSize, approverInitialsSize) { CreatorInitialsPixels = creatorInitialsPixels, ApproverInitialsPixels = approverInitialsPixels };
 
     static void EnsureDrawingTitle(KSA.VehicleEditor editor)
     {
@@ -215,9 +216,9 @@ public sealed partial class BlueprintMod
                     ImGui.BeginDisabled(ControlsLocked);
                     try
                     {
-                        DrawSignerControls("DRAWN BY", creatorText, creatorInitials, ref initialsChoice, drawDate, ref creatorInitialsSize);
+                        DrawSignerControls("DRAWN BY", creatorText, creatorInitials, ref initialsChoice, drawDate, creatorInitialsSize, ref creatorInitialsPixels);
                         ImGui.Separator();
-                        DrawSignerControls("APPROVED BY", approverText, approverInitials, ref approverStyleChoice, approvalDate, ref approverInitialsSize);
+                        DrawSignerControls("APPROVED BY", approverText, approverInitials, ref approverStyleChoice, approvalDate, approverInitialsSize, ref approverInitialsPixels);
                     }
                     finally { ImGui.EndDisabled(); }
                 }
@@ -242,7 +243,22 @@ public sealed partial class BlueprintMod
         finally { ImGui.EndTabBar(); }
     }
 
-    static void DrawSignerControls(string heading, ImInputString name, ImInputString initials, ref int handwriting, ImInputString date, ref int size)
+    sealed record InitialsMeasurement(string Text, string Face, Box Box, int LegacyPercent);
+    static readonly Dictionary<string, (InitialsMeasurement Input, int Height)> measuredInitials = new();
+
+    static int LegacyInitialsHeight(string signer, string text, string face, int percent)
+    {
+        var input = new InitialsMeasurement(string.IsNullOrWhiteSpace(text) ? "Ag" : text, face,
+            CompanyTitleBlock.InitialsSizingBox(Options), percent);
+        if (measuredInitials.TryGetValue(signer, out var previous) && previous.Input == input) return previous.Height;
+        var layout = new Canvas(new byte[3], 1, 1, System.Numerics.Vector3.Zero);
+        InitialsFont.Draw(layout, input.Text, input.Box, face, percent, leftAligned: true);
+        int height = layout.Runs.FirstOrDefault()?.Height ?? CompanyTitleBlock.SignoffRowHeight;
+        measuredInitials[signer] = (input, height);
+        return height;
+    }
+
+    static void DrawSignerControls(string heading, ImInputString name, ImInputString initials, ref int handwriting, ImInputString date, int legacyPercent, ref int? pixelHeight)
     {
         ImGui.PushID(heading);
         try
@@ -254,9 +270,11 @@ public sealed partial class BlueprintMod
             ImGui.Text("Handwriting");
             ImGui.SetNextItemWidth(-1);
             ImGui.Combo("##Handwriting"u8, ref handwriting, InitialsFont.Names, InitialsFont.Names.Length);
-            ImGui.Text("Initials size");
+            ImGui.Text("Initials size (px)");
             ImGui.SetNextItemWidth(-1);
-            ImGui.SliderInt("##Initials size"u8, ref size, InitialsFont.MinPercent, InitialsFont.MaxPercent, "%d%%"u8);
+            int height = pixelHeight ?? LegacyInitialsHeight(heading, initials.ToString(), InitialsFont.Names[handwriting], legacyPercent);
+            if (ImGui.InputInt("##Initials size"u8, ref height))
+                pixelHeight = Math.Clamp(height, 1, InitialsFont.MaxFontHeight);
             Field("Date", date);
             PrintUiStyle.Help("Use YYYY-MM-DD. The drawing export date is added automatically.");
         }
