@@ -159,6 +159,10 @@ static class DrawingProjectCodec
             !Entries(c.Dimensions, DrawingPlacements.Limit) || d.Views.Any(v => v == null))
             throw new InvalidDataException("Invalid drawing project collections.");
         static bool Entries<T>(T[] values, int limit) => values != null && values.Length <= limit && values.All(v => v != null);
+        if (c.Specs.Any(s => !Enum.IsDefined(s.Kind) || s.Vehicle && s.Kind != PartSpecKind.Engine ||
+            !Entries(s.HiddenMetrics, 4096) || s.HiddenMetrics.Any(k => k.Length > 512)) ||
+            c.Poses.Any(s => s.Angles is { } a && (!float.IsFinite(a.Y) || !float.IsFinite(a.Z))))
+            throw new InvalidDataException("Invalid equipment fields or gimbal pose.");
         if (p.Source == null && (d.Views.Length != 0 || c.Details.Length != 0 || c.Labels.Length != 0 || c.Poses.Length != 0 ||
             c.Dimensions.Length != 0 || c.Specs.Length != 0 || o.PartsTable || o.FlagTable))
             throw new InvalidDataException("A drawing with craft content needs a vehicle binding.");

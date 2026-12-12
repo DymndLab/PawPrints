@@ -33,10 +33,20 @@ Expand the existing engine workflow so players can select an individual part and
 
 | Part type | Planned specifications |
 | --- | --- |
-| Fuel tanks | Show each resource the selected tank holds, its current amount, its capacity and the units. |
-| Parachutes | Check which deployment and descent specifications KSA exposes for the selected chute. |
-| Heat shields | Add thermal protection specifications as meaningful values become available. |
-| Antennas | Add communications specifications as KSA introduces antennas and exposes their capabilities. |
+| Fuel tanks | Implemented in the 6067 preview. The selected part shows storage volume and loaded mass and capacity by substance. |
+| Parachutes | Implemented in the 6067 preview. The block reads the fitted canopy count, configured deployment and reefing values, and per-canopy drag area and load ratings. |
+| Heat shields | Pending a thermal protection rating. The 6067 stock heat-shield definitions expose structure and attachment dimensions. |
+| Antennas | Implemented in the 6067 preview, including antennas on pods and probe cores. Ground range and relay draw follow the active comms rules. |
+
+The approved parachute placement design offers **Staggered** (default) and **Crown**, with a live preview and a narrower box for a single displayed chute group. Both arrangements use inward-tilted canopy vectors. The four-canopy Crown draws two overlapping pairs, with the right pair slightly lower. The 0.6.7-local.5 preview includes this layout in the placement dialog and printed chute block.
+
+### Communications device roles
+
+The Signal, Relay and Ground connect illustrations describe the purpose the player wants to show on a drawing.
+
+When KSA or a mod introduces dedicated communications devices, inspect their definitions for reliable role information. Candidate labels include **Integrated communications** for a capsule or probe core, **Relay** for a dedicated relay and **Direct** for a dedicated direct-link antenna. Identical ratings can serve different purposes. Keep **Communications** as the fallback and extend the roles as real parts establish them.
+
+Once those definitions are verified, add antenna statistics and role guidance to the [modded part support guide](modded-part-support.md). Cover range power, relay draw, their units and how game rules affect calculated range to ground.
 
 ## Drawing text size
 

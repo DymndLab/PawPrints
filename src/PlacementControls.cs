@@ -323,7 +323,7 @@ public sealed partial class BlueprintMod
             BeginSpec(-1, 0, true);
         Button("Part Specs", hasView && scene?.Performance != null, tool: PlaceTool.PartSpecs);
         if (ImGui.IsItemHovered())
-            PrintUiText.Tooltip("Select an engine in a view to add its specifications.");
+            PrintUiText.Tooltip("Select an engine, tank, parachute or communications-equipped part in a view.");
 
         ImGui.Separator();
         if (Button("Kitten for Scale", document?.Scene.Kittens.Length < 4, tool: PlaceTool.Kitten, tutorial: Lesson.Kitten))

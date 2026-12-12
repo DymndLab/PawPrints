@@ -38,6 +38,44 @@ static class PerformanceAcceptance
 
     static string State() => string.Join(";", KSA.Program.Editor!.EditingSpace.Parts!.Parts.ToArray().SelectMany(p => p.SubParts.ToArray().Prepend(p)).Distinct().OrderBy(p => p.InstanceId).Select(p => $"{p.InstanceId}:{p.PositionParentAsmb}:{p.Asmb2ParentAsmb}:{p.Scale}"));
 
+    static void CheckEquipment(PartTree tree, object data)
+    {
+        var blocks = ((Array)Get(data, "Equipment")).Cast<object>().ToDictionary(
+            b => ((uint)Get(b, "Part"), Get(b, "Kind").ToString()!));
+        object[] Rows(uint id, string kind) => ((Array)Get(blocks[(id, kind)], "Rows")).Cast<object>().ToArray();
+        double Value(object[] rows, string key) => Convert.ToDouble(Get(rows.Single(r => (string)Get(r, "Key") == key), "Vacuum"));
+        foreach (var tanks in tree.Modules.Get<Tank>().ToArray().GroupBy(t => t.Parent.StructuralPart.InstanceId))
+        {
+            var rows = Rows(tanks.Key, "Tank");
+            foreach (var moles in tanks.SelectMany(t => t.Moles).GroupBy(m => m.SubstancePhase.Name))
+            {
+                Near(Value(rows, "loaded/" + moles.Key), moles.Sum(m => (double)tree.Moles.States[m.StatesIdx].Mass), .001, "Tank loading");
+                Near(Value(rows, "capacity/" + moles.Key), moles.Sum(m => (double)m.GetStoredMass(m.ContainerVolume)), .001, "Tank capacity");
+            }
+        }
+        foreach (var antennas in tree.Modules.Get<Antenna>().ToArray().GroupBy(a => a.Parent.StructuralPart.InstanceId))
+        {
+            var rows = Rows(antennas.Key, "Communications");
+            var rules = Universe.Rules.Comms;
+            int i = 0;
+            foreach (var antenna in antennas)
+            {
+                Near(Value(rows, i + "/rating"), antenna.RangePowerMeters / 1000, .001, "Antenna rating");
+                if (Universe.Rules.RequireSignal)
+                    Near(Value(rows, i + "/ground"), Antenna.ComputeRange(rules.VehiclePower(antenna.RangePowerMeters),
+                        rules.StationPower(GroundStationTemplate.PAD_RANGE_POWER_METERS)) / 1000, .001, "Range to ground");
+                i++;
+            }
+        }
+        foreach (var chutes in tree.Modules.Get<Parachute>().ToArray().GroupBy(c => c.Parent.StructuralPart.InstanceId))
+        {
+            var rows = Rows(chutes.Key, "Parachute");
+            var count = rows.Where(r => ((string)Get(r, "Label")).EndsWith("FITTED CANOPIES")).Sum(r => Convert.ToDouble(Get(r, "Vacuum")));
+            Near(count, chutes.Count(c => c.Fitted), 0, "Fitted canopy count");
+        }
+        evidence.Add(new { craft = crafts[index], equipment = blocks.Keys.GroupBy(k => k.Item2).ToDictionary(g => g.Key, g => g.Count()) });
+    }
+
     static void SaveEvidenceImage(string instance, object sheet, string suffix)
     {
         string path = Path.Combine(instance, "performance-" + crafts[index] + suffix + "-" + stamp + ".png");
@@ -147,6 +185,7 @@ static class PerformanceAcceptance
                 var data = Get(scene, "Performance");
                 var captured = ((Array)Get(data, "Engines")).Cast<object>().ToArray();
                 var tree = KSA.Program.Editor!.EditingSpace.Parts!;
+                CheckEquipment(tree, data);
                 if (captured.Length != tree.Modules.Get<EngineController>().Length || captured.Length == 0)
                     throw new Exception("Engine capture count");
                 double maxError = 0;

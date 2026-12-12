@@ -29,12 +29,7 @@ static class FlagnoteNumbers
         }).ToArray();
     }
 
-    public static int Next(IReadOnlyList<PartLabel> labels)
-    {
-        var used = Normalize(labels, false).Where(l => l.FlagNote).Select(l => l.FlagnoteNumber).ToHashSet();
-        int number = 1;
-        while (used.Contains(number))
-            number++;
-        return number;
-    }
+    public static int Next(IReadOnlyList<PartLabel> labels, int reserved = 0) =>
+        checked(Math.Max(reserved, Normalize(labels, false).Where(l => l.FlagNote)
+            .Select(l => l.FlagnoteNumber).DefaultIfEmpty().Max()) + 1);
 }

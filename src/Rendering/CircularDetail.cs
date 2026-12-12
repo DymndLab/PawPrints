@@ -156,7 +156,8 @@ sealed record CircularDetail(int Parent, Vector3 Center, float Radius)
         var bounds = new Box(definition.Bounds.Center.X - (side + 24) / 2f, definition.Bounds.Y,
             side + 24, side + ExplodedPainting.CaptionSpace);
         CanvasBounds.Require(bounds);
-        var posed = PartPoses.Apply(source, main.Scene!.Poses, Parent);
+        var poses = PartPoses.InheritSourceView(main.Scene!.Poses, Parent, definition.ViewId);
+        var posed = PartPoses.Apply(source, poses, definition.ViewId);
         Capture capture;
         int[] indices;
         uint[] groups;

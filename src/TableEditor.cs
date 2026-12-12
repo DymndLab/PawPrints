@@ -53,6 +53,12 @@ public sealed partial class BlueprintMod
     {
         if (!CanEditAnnotations || sheet == null || document == null || id is < 0 or > 1)
             return;
+        if (id == 1)
+        {
+            QueueTableVisibility(id, false);
+            selectedTable = -1;
+            return;
+        }
         var current = sheet with
         {
             Scene = document.Scene,

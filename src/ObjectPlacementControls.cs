@@ -27,7 +27,8 @@ public sealed partial class BlueprintMod
 
     static void PlaceSpec(SpecBlock block)
     {
-        var scene = document!.Scene.WithSpecs([block]);
+        var current = document!.Scene;
+        var scene = current.WithSpecs([block with { DeviationNoteNumber = ChuteDiagram.ReservedNumber(current) }]);
         var labels = document.Labels;
         StartGhost("performance block", _ => PlacementPreviews.Panel(scene, block.Bounds, c => PerformancePainting.Paint(c, scene, labels)),
             b => QueueSpecs([.. document!.Scene.Specs, block with { Bounds = b }]), b => PanelClear(b, -1000 - block.Id), b => PositionPanel(b, -1000 - block.Id));
@@ -99,6 +100,12 @@ public sealed partial class BlueprintMod
     {
         if (!ImGui.Checkbox(name, ref shown))
             return;
+        if (id == 1 && sheet != null && document != null)
+        {
+            if (shown) ShowTable(id);
+            else QueueTableVisibility(id, false);
+            return;
+        }
         if (id == 0)
             partsTable = shown;
         else

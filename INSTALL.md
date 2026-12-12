@@ -1,11 +1,11 @@
 # Installation
 
-PawPrints **0.6.6** requires **Windows x64 or native Linux x86-64**, **KSA 2026.11.25.5949** and **StarMap 0.5.4**. In Borea, choose PawPrints in the Stable channel for an instance with those versions. Keep SkiaSharp.dll and libSkiaSharp.so beside PawPrints.dll.
+PawPrints **0.6.7** requires **KSA 2026.12.7.6067** and **StarMap 0.5.4**. The ZIP includes Windows x64 and Linux x86-64 libraries. Native Linux verification for this version is pending.
 
 ## Install with StarMap
 
 1. Close KSA.
-2. Download `PawPrints-0.6.6.zip` from [Releases](https://github.com/DymndLab/PawPrints/releases). Use the mod ZIP; GitHub's source archives contain development files.
+2. Download `PawPrints-0.6.7.zip` from [Releases](https://github.com/DymndLab/PawPrints/releases). Use the mod ZIP; GitHub's source archives contain development files.
 3. Extract its `PawPrints` folder into your StarMap profile's `mods` directory. Keep the packaged libraries and licenses together.
 4. Enable `PawPrints` in that profile's `manifest.toml`, updating an existing entry if present:
 

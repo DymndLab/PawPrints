@@ -7,8 +7,8 @@ using System.Runtime.Loader;
 using System.Security.Cryptography;
 using HarmonyLib;
 
-if (args.Length != 3)
-    throw new ArgumentException("Usage: HostProbe <game directory> <loader directory> <PawPrints.dll>");
+if (args.Length is < 3 or > 4 || (args.Length == 4 && args[3] != "--linux-host"))
+    throw new ArgumentException("Usage: HostProbe <game directory> <loader directory> <PawPrints.dll> [--linux-host]");
 string game = Path.GetFullPath(args[0]), loader = Path.GetFullPath(args[1]), modFile = Path.GetFullPath(args[2]);
 AssemblyLoadContext.Default.Resolving += (_, name) =>
 {
@@ -24,7 +24,7 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
 var host = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(game, "KSA.dll"));
 var mod = AssemblyLoadContext.Default.LoadFromAssemblyPath(modFile);
 var modType = mod.GetType("Blueprint.BlueprintMod", true)!;
-string expected = (string)modType.GetField("SupportedHash")!.GetRawConstantValue()!;
+string expected = (string)modType.GetField(args.Length == 4 || OperatingSystem.IsLinux() ? "SupportedLinuxHash" : "SupportedHash")!.GetRawConstantValue()!;
 Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(host.Location))) == expected, "Mod hash guard matches the actual inspected host");
 Console.WriteLine($"Host MVID {host.ManifestModule.ModuleVersionId}; mod SHA256 {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(modFile)))}");
 var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
@@ -161,9 +161,10 @@ finally
     enabledField.SetValue(null, savedState[0]);
     openField.SetValue(null, savedState[1]);
 }
-var gimbal = host.GetType("KSA.PartTreeRenderData", true)!.GetMethods(flags).Where(m => m.Name == "ApplyGimbal").ToArray();
-Require(gimbal.Length == 1 && gimbal[0].IsStatic && gimbal[0].ReturnType.FullName == "Brutal.Numerics.double4x4"
-    && gimbal[0].GetParameters().Select(p => p.ParameterType.FullName).SequenceEqual(new[] { "KSA.PartModelDynamicModule", "Brutal.Numerics.double4x4" }), "Private ApplyGimbal reflection contract");
+var gimbal = (MethodInfo)mod.GetType("Blueprint.CraftCapture", true)!.GetProperty("GimbalTransform", flags)!.GetValue(null)!;
+Require(gimbal.DeclaringType == host.GetType("KSA.PartTreeRenderData") && gimbal.Name == "ApplyGimbal" && gimbal.IsStatic
+    && gimbal.ReturnType.FullName == "Brutal.Numerics.double4x4" && gimbal.GetParameters().Select(p => p.ParameterType.FullName)
+    .SequenceEqual(new[] { "KSA.PartModelDynamicModule", "Brutal.Numerics.double4x4" }), "Production capture resolves the dynamic-model gimbal overload");
 
 var menu = targets["MenuPatch"];
 var instructions = ReadIl(menu);

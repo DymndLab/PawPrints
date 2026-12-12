@@ -1,3 +1,14 @@
+# PawPrints 0.6.7
+
+For KSA 2026.12.7.6067 and StarMap 0.5.4. The shared ZIP includes Windows x64 and Linux x86-64 libraries. Native Linux verification is pending.
+
+- **Pose engine nozzles.** Right-click an engine, choose **Adjust Pose** and drag the dot. Symmetry partners follow the craft-relative command. Choose **This view only** in a detail view to keep the main drawing neutral.
+- **Add part specifications.** Choose **Place > Part Specs** to show engine, tank, parachute and communications data. Combine equipment sections under one part name. Pick Signal, Relay or Ground artwork for communications and choose Compact or Full.
+- **Illustrate a parachute bay.** Select Main, Drogue or both, then try Crown or Staggered. Changes to diameter, deployment altitude, reefing, riser length and deploy G-limit get a flagnote reference or an asterisk with a note below the box.
+- **Position leaders.** New part boxes start with dotted leaders. Drag either end to adjust the path. The box end can sit anywhere along an edge.
+- **Toggle the flagnotes table.** Placed symbols expand into their note text when the table is hidden. Text wraps around neighboring view artwork. Restoring the table restores the references.
+- PawPrints yields its keyboard shortcuts while you type in the kFS editor.
+
 # PawPrints 0.6.6
 
 - Magnify a landing leg, engine mount or other feature with **Place > Detail**. Drag the source letter to move the area being magnified, or drag the circle rim to resize it. Right-click the detail caption to adjust its scale or toggle its border.

@@ -4,7 +4,7 @@
 
 ## Placement and formats
 
-**Place > Part Specs** selects an engine; a part's context menu also offers **Add engine specs**. **Place > Vehicle Specs** adds a vehicle block. Blocks have movable headings, resize grips and context settings, with undo/redo support. Regeneration retains compatible blocks and rejects missing engine/stage identities without replacing the previous print.
+**Place > Part Specs** selects an engine, tank, parachute or antenna-equipped part. Right-click a part and choose **Add part specs** to start with that part selected. For parts with several capabilities, choose the equipment to describe and select the rows to print. **Place > Vehicle Specs** adds a vehicle block. Blocks have movable headings, resize grips and context settings, with undo/redo support. Regeneration retains compatible blocks and rejects missing engine/stage identities without replacing the previous print.
 
 **Compact table** uses text columns. **Stacked metrics** supports values inside bars, before bars or without bars. Individual metrics can override the style and maximum; zero maximum selects an automatic labelled range. Narrow layouts fall back to text when a bar cannot fit beside its value.
 
@@ -12,9 +12,11 @@ VAC and ASL columns can be selected independently. Engine fields include name, q
 
 Engine leaders share the label/flagnote ink renderer and endpoint styles. Routes avoid visible craft and other panels, use up to two bends and meet the block horizontally. If no clear route exists, the leader is omitted; moving the block can expose an approach. Print-wide styles update existing leaders; individual block overrides are also supported.
 
+Tank blocks show stored and full-capacity mass for the captured contents. Parachute blocks show fitted canopies and their deployment and load ratings. Antenna blocks show the installed rating and ground range under the current communications settings.
+
 ## Calculation basis
 
-- Ratings use `RocketControllerData.ComputeFromCores` at full throttle, 0 Pa vacuum and 101325 Pa ASL. They describe nominal installed hardware, independent of current throttle and engine enable state. Print poses do not recalculate propulsion geometry.
+- Ratings use `RocketControllerData.ComputeFromRockets` at full throttle, 0 Pa vacuum and 101325 Pa ASL. They describe nominal installed hardware, independent of current throttle and engine enable state. Print poses do not recalculate propulsion geometry.
 - Identical single-controller engine types can be grouped. Quantity counts structural engine parts. Per-engine mode retains one assembly's ratings; combined mode sums the group. Multi-controller assemblies stay together but are not automatically grouped across assemblies. Dry mass is unavailable when that boundary cannot be separated reliably.
 - Vehicle scope covers all installed engines, a native stage's initial active engine set, or a custom controller set. Installed/custom scopes use whole-vehicle mass; stage scope uses KSA's stage mass. Installed/custom totals do not establish that all selected engines can run together with the available plumbing.
 - Vehicle thrust is the magnitude of the summed nominal thrust vectors. Effective Isp is that thrust divided by total mass flow and Earth standard gravity (9.80665 m/s^2). TWR uses the same gravity and scope mass. Engine/group blocks show scalar rated thrust totals.

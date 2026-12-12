@@ -41,9 +41,8 @@ sealed class CraftRefresh
     {
         var engines = data?.Engines.Where(e => Survives(e.Part)).ToArray() ?? [];
         var ids = engines.Select(e => e.Id).ToHashSet();
-        var parts = engines.Select(e => e.Part).ToHashSet();
         var stages = data?.Stages.Select(s => s.Number).ToHashSet() ?? [];
-        var kept = items.Where(b => data != null && (b.EnginePart == null || parts.Contains(b.EnginePart.Value)) &&
+        var kept = items.Where(b => data != null && (b.Vehicle || b.EnginePart is { } part && Survives(part) && data.Kinds(part).Contains(b.Kind)) &&
             (b.Stage < 0 || stages.Contains(b.Stage)) && (b.SelectedEngines?.All(ids.Contains) ?? true)).ToArray();
         specs = items.Length - kept.Length;
         return kept;

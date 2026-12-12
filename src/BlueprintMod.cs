@@ -15,8 +15,9 @@ namespace Blueprint;
 public sealed partial class BlueprintMod
 {
     const string Owner = "blueprint.exporter.5801";
-    public const string SupportedHash = "FA741419E287FB7F673FBA3212BE622B5FC27DB91FA4A6632828FB9DA7B15C7E";
-    const string SupportedBuild = "2026.11.25.5949";
+    public const string SupportedHash = "1580B79945F28ABDCDBFAACA8124C3CC605CEF62E7CE9F36E98CBD6FA621568B";
+    public const string SupportedLinuxHash = "B08DB72160C0210B584BB67C197858DFAF2F23B87C50FEC197D000A26F4A9C81";
+    const string SupportedBuild = "2026.12.7.6067";
     static readonly string[] Views = ["Three-quarter", "Front", "Side", "Top", "Isometric"];
     static readonly string[] Themes = ["Blue", "White", "Cream", "Charcoal"];
     static readonly string[] GridWeights = ["Uniform", "Every 5 squares", "Every 5 and 10 squares"];
@@ -84,7 +85,7 @@ public sealed partial class BlueprintMod
             string expectedHash = SupportedHash;
 #if PAWPRINTS_PORTABLE_RENDERING
             if (OperatingSystem.IsLinux())
-                expectedHash = "614B72F7DF876A3BFFEF222BE6A095F633FC4B25AA895F0FAFBFC569BD2675E0";
+                expectedHash = SupportedLinuxHash;
 #endif
             if (hash != expectedHash)
                 throw new NotSupportedException(
@@ -706,6 +707,12 @@ public sealed partial class BlueprintMod
 
         static bool Prefix(GlfwKey key, GlfwKeyAction action, GlfwModifier mods)
         {
+            if (enabled && KSA.Program.IsLoaded && KSA.Kfs.KfsTextBoxWidget.IsTyping)
+            {
+                if (key == GlfwKey.Space && action == GlfwKeyAction.Release)
+                    spaceHeld = false;
+                return true;
+            }
             if (enabled && AnnotationKey(key, action, mods))
                 return false;
             if (key == GlfwKey.P && action == GlfwKeyAction.Press && ((int)mods & 2) != 0)

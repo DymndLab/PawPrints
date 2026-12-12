@@ -53,7 +53,19 @@ static class PrintTables
 
     public static (string Key, string Text, string? Quantity)[] Rows(RenderScene scene, IReadOnlyList<PartLabel> labels, int id) => id == 0
         ? Catalog(scene).Select(r => (r.Key, r.Name, (string?)r.Quantity.ToString())).ToArray()
-        : FlagnoteNumbers.Normalize(labels, true).Where(l => l.Visible && l.FlagNote).OrderBy(l => l.FlagnoteNumber).Select(l => (l.Key!, l.Text, (string?)null)).ToArray();
+        : FlagRows(scene, labels).ToArray();
+
+    static IEnumerable<(string, string, string?)> FlagRows(RenderScene scene, IReadOnlyList<PartLabel> labels)
+    {
+        var rows = FlagnoteNumbers.Normalize(labels, true).Where(l => l.Visible && l.FlagNote)
+            .Select(l => (Number: l.FlagnoteNumber, Key: l.Key!, l.Text)).ToList();
+        if (scene.Options.FlagTable && scene.Performance is { } data && scene.Specs.Any(b => ChuteDiagram.ShowsDeviation(data, b)))
+        {
+            int number = ChuteDiagram.NoteNumber(scene, labels);
+            rows.Add((number, $"FL{number}", ChuteDiagram.DeviationNote));
+        }
+        return rows.OrderBy(r => r.Number).Select(r => (r.Key, r.Text, (string?)null));
+    }
 
     static int Columns(float width, int font, int id) => (int)Math.Max(6, (width - font * (id == 0 ? 6 : 4)) / (font * .62f));
 

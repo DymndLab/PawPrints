@@ -567,6 +567,8 @@ public sealed partial class BlueprintMod
             status = "Placement cancelled.";
             return;
         }
+        if ((selectedSpec >= 0 || dragSpec != null) && DrawSpecCanvas(point,factor,origin,hovered,editable))
+            return;
         if (hovered && editable && !ControlsLocked && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             SelectCanvasObject(canvasTarget);
         bool HitKind(DrawingObjectKind kind) => hovered && canvasTarget?.Kind == kind;
@@ -673,10 +675,10 @@ public sealed partial class BlueprintMod
                     BeginDetail(document.Scene.PickNode(point));
                 else if (placeKind == 3)
                 {
-                    if (EngineOwner(target.Part) != null)
+                    if (SpecOwner(target.Part) != null)
                         BeginSpec(target.Part, target.View);
                     else
-                        ReportFailure("Select an engine to add its specification sheet.");
+                        ReportFailure("Select an engine, tank, parachute or communications-equipped part.");
                 }
                 else
                     BeginPartPlacement(target.View, target.Part, placeKind == 1, true, point);
@@ -691,7 +693,7 @@ public sealed partial class BlueprintMod
         var selected = document?.Labels.FirstOrDefault(l => l.Id == selectedLabel && l.Visible);
         if (selected != null && dragLabel == null && pendingLabel == null)
         {
-            Outline(AnnotationText.Bounds(selected), 0xFF88D8FF);
+            Outline(AnnotationText.Bounds(selected, document?.Scene), 0xFF88D8FF);
             var route = currentRoutes.FirstOrDefault(r => r.Label.Id == selected.Id);
             if (route != null)
             {
@@ -710,15 +712,15 @@ public sealed partial class BlueprintMod
             var original = pendingLabel ?? dragLabel!;
             var position = placing ? point + new Vec(16, 16) : point - dragOffset;
             var proposed = original.MoveTo(position.X, position.Y);
-            var proposedBox = AnnotationText.Bounds(proposed);
+            var proposedBox = AnnotationText.Bounds(proposed, document.Scene);
             proposed = proposed with
             {
                 X = Options.FreeLayout ? proposed.X : Math.Clamp(proposed.X, 0, sheet.PixelWidth - proposedBox.Width),
-                Y = Options.FreeLayout ? proposed.Y : Math.Clamp(proposed.Y, 0, sheet.PixelHeight - proposedBox.Height)
+                Y = Options.FreeLayout ? proposed.Y : Math.Clamp(proposed.Y, 0, Math.Max(0, sheet.PixelHeight - proposedBox.Height))
             };
             if (!placing && !draggingAttachment)
             {
-                var kept = CanvasMotion.KeepOnPage(AnnotationText.Bounds(proposed), Options);
+                var kept = CanvasMotion.KeepOnPage(AnnotationText.Bounds(proposed, document.Scene), Options);
                 proposed = proposed with
                 {
                     X = kept.X,
@@ -772,7 +774,7 @@ public sealed partial class BlueprintMod
         void DrawLabelDraft(PartLabel label, LabelGeometry? route, uint color)
         {
             var draw = ImGui.GetWindowDrawList();
-            var box = AnnotationText.Bounds(label);
+            var box = route?.TextBox ?? AnnotationText.Bounds(label, document?.Scene);
             var part = route?.End ?? label.Attachment?.Vector ?? box.Center;
             if (label.Key != null)
             {
@@ -783,7 +785,7 @@ public sealed partial class BlueprintMod
             else
                 Outline(box, color);
             var start = AnnotationText.TextOrigin(label, box, part);
-            var lines = AnnotationText.Lines(label);
+            var lines = route?.Lines ?? AnnotationText.Lines(label, document?.Scene);
             for (int i = 0; i < lines.Length; i++)
                 draw.AddText(ImGui.GetFont(), label.FontSize * factor, ToScreen(start + new Vec(0, i * label.LineHeight)), color, lines[i]);
             if (route != null)

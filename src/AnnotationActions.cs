@@ -253,7 +253,7 @@ public sealed partial class BlueprintMod
                     if (partMenuNode is { } detailPart)
                         DrawDetailRemovalMenu(detail.Id, detailPart, origin, factor, canvas);
                 }
-                if (ImGui.MenuItem("Add engine specs"u8, enabled: EngineOwner(partMenuPart) != null))
+                if (ImGui.MenuItem("Add part specs"u8, enabled: SpecOwner(partMenuPart) != null))
                 {
                     BeginSpec(partMenuPart, partMenuView);
                     ImGui.CloseCurrentPopup();
@@ -514,7 +514,7 @@ public sealed partial class BlueprintMod
             // button row here shifts paper under a stationary screen pointer.
         }
         else if (placeKind == 3)
-            PrintUiText.Wrapped("Click an engine to configure and place its specification sheet.");
+            PrintUiText.Wrapped("Click an engine, tank, parachute or communications-equipped part.");
         else if (placeKind == 1)
         {
             PrintUiText.Wrapped("Custom flagnote: click a part to start the leader, click its end, then enter text. Right-click a part for presets.");

@@ -21,9 +21,19 @@ sealed record EngineRating(string Id, uint Part, string Name, string Template, i
     public string Signature => $"{Template}/{Vacuum.Length():G5}/{SeaLevel.Length():G5}/{FlowVac:R}/{FlowAsl:R}/{Propellants}/{MinimumThrottle:R}/{GimbalY:R}/{GimbalZ:R}";
 }
 sealed record PropellantAmount(string Name, double Mass);
+enum PartSpecKind { Engine, Parachute, Communications, Tank }
+sealed record PartRating(uint Part, PartSpecKind Kind, string Name, SpecMetric[] Rows);
 sealed record StageRating(int Number, string Environment, double Wet, double Dry, double Fuel, double DeltaV, double BurnTime, string[] Engines, int Parts, PropellantAmount[] Loading);
 sealed record PerformanceData(EngineRating[] Engines, double WetMass, double DryMass, double FuelMass, int PartCount, Vector3 Size, PropellantAmount[] Loading, StageRating[] Stages, string? EstimateUnavailable = null, string? CraftName = null)
 {
+    public PartRating[] Equipment { get; init; } = [];
+
+    public IEnumerable<PartSpecKind> Kinds(uint part)
+    {
+        if (Engines.Any(e => e.Part == part)) yield return PartSpecKind.Engine;
+        foreach (var item in Equipment)
+            if (item.Part == part) yield return item.Kind;
+    }
 
     public static double Isp(double thrust, double flow) => flow > 0 ? thrust / (flow * 9.80665) : 0;
 
@@ -41,11 +51,28 @@ sealed record SpecBlock(int Id, Box Bounds, bool Vehicle = false, uint? EnginePa
 {
 
     public bool Shows(SpecField field) => (Fields & field) != 0;
+    public PartSpecKind Kind { get; init; }
+    public int ChuteFields { get; init; } = 31;
+    public int DeviationNoteNumber { get; init; }
+    internal float? SharedValueStart { get; init; }
+    internal float ValueColumn { get; init; } = .45f;
+    public PartSpecKind[] AdditionalKinds { get; init; } = [];
+    public int? LeaderSocket { get; init; }
+    public LeaderPoint? LeaderBoxAnchor { get; init; }
+    public LeaderPoint? LeaderContact { get; init; }
+    public CommsArtwork CommsArt { get; init; }
+    public bool? CommsStandard { get; init; }
+    public bool ChuteCrown { get; init; }
+    public string[] HiddenMetrics { get; init; } = [];
+    public bool IsEquipment => !Vehicle && Kind != PartSpecKind.Engine;
 }
-sealed record SpecMetric(string Key, string Label, string Unit, double? Vacuum = null, double? Asl = null, string? Text = null, bool Environmental = false, bool Angle = false, double OtherAngle = 0);
+sealed record SpecMetric(string Key, string Label, string Unit, double? Vacuum = null, double? Asl = null, string? Text = null, bool Environmental = false, bool Angle = false, double OtherAngle = 0, bool Deviates = false);
 
 static class SpecMetrics
 {
+    public static PartRating Equipment(PerformanceData data, SpecBlock block) =>
+        data.Equipment.FirstOrDefault(e => e.Part == block.EnginePart && e.Kind == block.Kind)
+        ?? throw new InvalidOperationException("The selected part no longer has the equipment required by this block.");
 
     public static EngineRating[] Engines(PerformanceData data, SpecBlock block)
     {
@@ -69,6 +96,7 @@ static class SpecMetrics
 
     public static string Title(PerformanceData data, SpecBlock block, string? drawingTitle = null)
     {
+        if (block.IsEquipment) return Equipment(data, block).Name.ToUpperInvariant();
         if (!block.Vehicle)
             return Engines(data, block)[0].Name.ToUpperInvariant();
         string name = VehicleName(data, block, drawingTitle);
@@ -77,6 +105,7 @@ static class SpecMetrics
 
     public static string Basis(PerformanceData data, SpecBlock block)
     {
+        if (block.IsEquipment) return block.Kind.ToString().ToUpperInvariant() + " | AS BUILT";
         if (!block.Vehicle)
             return (block.Combined ? "GROUP TOTAL" : "PER ENGINE") + " / FULL THROTTLE";
         if (block.Stage >= 0)
@@ -86,6 +115,7 @@ static class SpecMetrics
 
     public static SpecMetric[] Rows(PerformanceData data, SpecBlock b)
     {
+        if (b.IsEquipment) return Equipment(data, b).Rows.Where(r => !b.HiddenMetrics.Contains(r.Key)).ToArray();
         var engines = Engines(data, b);
         var stage = data.Stages.FirstOrDefault(s => s.Number == b.Stage);
         var rated = b.Vehicle || b.Combined ? engines : engines.Where(e => e.Part == b.EnginePart).ToArray();

@@ -717,6 +717,32 @@ static class ExplodedChecks
             image.ObjectHits![new(DrawingObjectKind.Label, circle.Id)].Hit(new(circleBox.Center.X, circleBox.Y), 2),
             "The circle leader meets the round outline, and the exported outline is selectable");
         var flagRoute = doc.Routes.Single(r => r.Label.Id == flag.Id);
+        var placed = new AnnotationDocument(scene, [flag, flag with { Id = 3, Text = "Inspect fastener", FlagnoteNumber = 2, X = 740 }]);
+        var flagRows = PrintTables.Rows(scene, placed.Labels, 1).ToDictionary(row => row.Key, row => row.Text);
+        placed.Rebind(scene.WithOptions(options with { FlagTable = false }), placed.Labels, placed.Details);
+        var inlineNotes = placed.Routes.Where(r => r.Label.FlagNote).ToArray();
+        check(inlineNotes.Length == 2 && inlineNotes.All(r => r.Label.Key == null &&
+            string.Join(" ", r.Lines) == flagRows[$"F{r.Label.FlagnoteNumber}"]),
+            "Hiding the table renders each placed flagnote with its own former table text");
+        placed.Rebind(scene, placed.Labels, placed.Details);
+        check(placed.Routes.Where(r => r.Label.FlagNote).Select(r => r.Lines.Single()).SequenceEqual(new[] { "F1", "F2" }),
+            "Showing the table restores both placed symbols and their original references");
+        var note = flag with { Key = null, Text = "Inspect fastener before flight", X = 400, Y = 420 };
+        int strokeX = (int)MathF.Ceiling(note.X + 8 * NativeText.MonoWidth(note.FontSize) + 4);
+        var neighboringInk = new ViewInk(new(strokeX, note.Y, 1, 1), 1, 1, [255], viewId + 1);
+        var wrapScene = new RenderScene(scene.BaseRgb, scene.Owners, scene.Parts, scene.Views, options: options)
+            { PickingInk = [neighboringInk] };
+        var wrapped = AnnotationText.Lines(note, wrapScene);
+        check(wrapped.SequenceEqual(new[] { "Inspect", "fastener before flight" }) &&
+            AnnotationText.Bounds(note, wrapScene).Height == note.LineHeight + note.FontSize,
+            "Flagnote wraps before even a single pixel of neighboring view ink and regains its width below");
+        check(AnnotationText.Lines(note with { ViewId = neighboringInk.ViewId }, wrapScene).SequenceEqual(AnnotationText.Lines(note)) &&
+            AnnotationText.Lines(note with { Key = "F1" }, wrapScene).SequenceEqual(new[] { "F1" }),
+            "Own-view ink and keyed flag symbols retain their normal layout");
+        var blocked = note with { X = strokeX };
+        check(AnnotationText.Lines(blocked, wrapScene)[0] == "" &&
+            string.Join(" ", AnnotationText.Lines(blocked, wrapScene).Skip(1)) == note.Text,
+            "A blocked first word starts below neighboring ink without losing note text");
         var flagBox = flagRoute.TextBox;
         foreach (var anchor in new[] { new Vector2(flagBox.X - 50, flagBox.Y), new Vector2(flagBox.Right + 50, flagBox.Y) })
         {

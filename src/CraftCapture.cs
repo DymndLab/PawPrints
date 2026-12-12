@@ -168,7 +168,7 @@ static class CraftCapture
             textures.Add(key, new(info, format, asset.FaceData(0).ToArray()));
             return info;
         }
-        var gimbal = AccessTools.Method(typeof(PartTreeRenderData), "ApplyGimbal") ?? throw new MissingMethodException("Part gimbal transform unavailable.");
+        var gimbal = GimbalTransform;
         void Add(Part part, MeshReference? mesh, PbrMaterialReference? material, PartModelDynamicModule? dynamic)
         {
             token.ThrowIfCancellationRequested();
@@ -259,6 +259,7 @@ static class CraftCapture
                 meshes.Add(new(part.DisplayName, [], source.Indices, [], [], [], surface, normal, diffuse)
                 {
                     LineworkNode = part.InstanceId,
+                    GimbalNode = dynamic != null && part.GimbalAsmb != null ? part.InstanceId : null,
                     Instance = new(source, transform),
                     SolarDirection = solarDirection
                 });
@@ -311,7 +312,7 @@ static class CraftCapture
             Topology = CraftIdentityCapture.Take(tree)
         };
         AssemblyGraph.ValidateHierarchy(assembly.Nodes, token);
-        var poses = PoseCapture.Take(tree, assembly, support);
+        var poses = PoseCapture.Take(tree, assembly, support, editor.ExistingVehicle?.Helm2Body ?? doubleQuat.Identity);
         return new(editor.EditingSpace.Id, exterior, textures, exteriorIds, warnings.ToArray())
         {
             Assembly = assembly,
@@ -324,6 +325,10 @@ static class CraftCapture
         };
     }
 
+
+    internal static System.Reflection.MethodInfo GimbalTransform => AccessTools.Method(typeof(PartTreeRenderData),
+        "ApplyGimbal", [typeof(PartModelDynamicModule), typeof(double4x4)])
+        ?? throw new MissingMethodException("Part gimbal transform unavailable.");
 
     public static LabelPart[] LabelParts(CapturedCraft craft) => craft.Parts.Select((part, index) => (part, index)).GroupBy(p => p.part.AssemblyInstanceId)
         .Select((group, id) => new LabelPart(id, PartNames.Display(group.First().part.AssemblyTemplateId, group.First().part.AssemblyName), group.First().part.AssemblyTemplateId, group.Select(p => p.index).ToArray(), NodeId: group.Key)).ToArray();
