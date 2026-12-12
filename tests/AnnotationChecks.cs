@@ -297,8 +297,8 @@ static class AnnotationChecks
         check(numbered.Labels.Where(l => l.FlagNote).Select(l => l.Key).SequenceEqual(new[] { "F1", "F2" }),
             "Undo restores the same flagnote references");
         numbered.Redo();
-        check(numbered.Draft(1, 0, out _, note: "Replacement")!.Key == "F1",
-            "A new flagnote can reuse a deleted number without collisions");
+        check(numbered.Draft(1, 0, out _, note: "Replacement")!.Key == "F3",
+            "A new flagnote follows surviving references across a numbering gap");
         var legacyFlag = firstFlag with
         {
             Key = "F12",

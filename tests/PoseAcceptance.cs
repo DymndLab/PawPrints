@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Text.Json;
 using KSA;
 using Brutal.Numerics;
+using Brutal.GlfwApi;
+using Brutal.ImGuiApi;
 
 // Isolated native fixture only. Not shipped with Paw Prints.
 static class PoseAcceptance
@@ -24,6 +26,71 @@ static class PoseAcceptance
     static readonly List<object> evidence = [];
 
     static string State() => string.Join(";", KSA.Program.Editor!.EditingSpace.Parts!.Parts.ToArray().SelectMany(p => p.SubParts.ToArray().Prepend(p)).Distinct().OrderBy(p => p.InstanceId).Select(p => $"{p.InstanceId}:{p.PositionParentAsmb}:{p.Asmb2ParentAsmb}:{p.Scale}"));
+
+    static void CheckTypingShortcut()
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+        var focus = typeof(KSA.Kfs.KfsTextBoxWidget).GetField("_activeFrame", flags)!;
+        var shortcut = Mod.GetNestedType("ShortcutPatch", BindingFlags.NonPublic)!.GetMethod("Prefix", flags)!;
+        var oldFrame = focus.GetValue(null);
+        var held = Field("spaceHeld");
+        var open = Field("open");
+        try
+        {
+            focus.SetValue(null, ImGui.GetFrameCount());
+            if (shortcut.Invoke(null, [GlfwKey.P, GlfwKeyAction.Press, (GlfwModifier)6]) is not true || !Equals(Field("open"), open))
+                throw new InvalidOperationException("PawPrints consumed the workspace shortcut during kFS text input.");
+            Set("spaceHeld", true);
+            if (shortcut.Invoke(null, [GlfwKey.Space, GlfwKeyAction.Release, (GlfwModifier)0]) is not true || Field("spaceHeld") is not false)
+                throw new InvalidOperationException("A Space release during kFS text input left the canvas gesture held.");
+            evidence.Add(new { craft = crafts[craftIndex], kfsTypingYieldsShortcut = true, clearsHeldSpace = true });
+        }
+        finally
+        {
+            focus.SetValue(null, oldFrame);
+            Set("spaceHeld", held!);
+        }
+    }
+
+    static void CheckGimbals(object poseSource, Array controls)
+    {
+        var tree = KSA.Program.Editor!.EditingSpace.Parts!;
+        var poseType = Mod.Assembly.GetType("Blueprint.Rendering.PartPose", true)!;
+        var anglesType = Mod.Assembly.GetType("Blueprint.Rendering.GimbalAngles", true)!;
+        var apply = Mod.Assembly.GetType("Blueprint.Rendering.PartPoses", true)!.GetMethod("Apply")!;
+        int checkedMeshes = 0;
+        foreach (var control in controls.Cast<object>().Where(c => c.GetType().GetProperty("Gimbal")!.GetValue(c) != null))
+        {
+            var node = (uint)Get(control, "Part");
+            var native = tree.Modules.Get<Gimbal>().ToArray().Single(g => g.Parent.InstanceId == node);
+            float y = native.AxisY.MaxAngle * .45f, z = native.AxisZ.MaxAngle * -.6f;
+            var pose = Activator.CreateInstance(poseType, node, (string)Get(control, "Key"), 1001, 0)!;
+            poseType.GetProperty("Angles")!.SetValue(pose, Activator.CreateInstance(anglesType, y * 180 / MathF.PI, z * 180 / MathF.PI));
+            var poses = Array.CreateInstance(poseType, 1);
+            poses.SetValue(pose, 0);
+            var moved = apply.Invoke(null, [poseSource, poses, 1001])!;
+            var actual = ((Array)Get(Get(moved, "Geometry"), "Meshes")).Cast<object>();
+            var rotation = native.Gimbal2Asmb * Gimbal.ComputeGimbal2Asmb(y, z) * native.Gimbal2Asmb.Inverse();
+            var expected = double4x4.CreateTranslation(-native.PositionAsmb) * double4x4.CreateFromQuaternion(rotation)
+                * double4x4.CreateTranslation(native.PositionAsmb) * native.Parent.ComputeMatrixAsmb2VehicleAsmb();
+            foreach (var mesh in actual.Where(m => Equals(m.GetType().GetProperty("GimbalNode")!.GetValue(m), node)))
+            {
+                var points = (System.Numerics.Vector3[])Get(Get(Get(mesh, "Instance"), "Source"), "Positions");
+                for (int i = 0; i < points.Length; i += Math.Max(1, points.Length / 20))
+                {
+                    var p = points[i];
+                    var target = new double3(p.X, p.Y, p.Z).Transform(expected);
+                    var actualPoint = mesh.GetType().GetMethod("PointAt")!.Invoke(mesh, [i])!;
+                    if (Math.Abs(target.X - (double)Get(actualPoint, "X")) > .001 ||
+                        Math.Abs(target.Y - (double)Get(actualPoint, "Y")) > .001 ||
+                        Math.Abs(target.Z - (double)Get(actualPoint, "Z")) > .001)
+                        throw new InvalidDataException("Posed nozzle differs from the native gimbal transform.");
+                }
+                checkedMeshes++;
+            }
+        }
+        evidence.Add(new { craft = crafts[craftIndex], gimballedMeshesCompared = checkedMeshes });
+    }
 
     static Array PoseArray(object control, int view, int percent)
     {
@@ -62,6 +129,7 @@ static class PoseAcceptance
             {
                 if (Acceptance.LoadPending(KSA.Program.Editor!))
                     return;
+                CheckTypingShortcut();
                 Set("drawingPlacement", null!);
                 Set("partsTable", false);
                 Set("flagTable", false);
@@ -75,6 +143,7 @@ static class PoseAcceptance
                 var sheet = Field("sheet") ?? throw new Exception("No preview: " + Field("status"));
                 source = Get(sheet, "PoseSource");
                 var controls = (Array)Get(source, "Controls");
+                CheckGimbals(source, controls);
                 if (controls.Length == 0)
                     throw new Exception("No animation controls captured");
                 originalState = State();

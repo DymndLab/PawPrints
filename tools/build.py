@@ -39,7 +39,7 @@ project = root
 game = game_dir()
 if not args.stage:
     assert_no_game()
-expected = "FA741419E287FB7F673FBA3212BE622B5FC27DB91FA4A6632828FB9DA7B15C7E"
+expected = "1580B79945F28ABDCDBFAACA8124C3CC605CEF62E7CE9F36E98CBD6FA621568B"
 if hashlib.sha256((game / "KSA.dll").read_bytes()).hexdigest().upper() != expected:
     raise SystemExit("Installed KSA changed. Inspect the new build before packaging.")
 subprocess.run(

@@ -46,6 +46,41 @@ try
     ImGui.Render();
     Console.WriteLine($"PASS {cases.Length} native wrapped-text/tooltip cases, with exact literal text dimensions.");
 
+    var pad = new GimbalPad();
+    var dot = System.Numerics.Vector2.Zero;
+    float2 padCenter = default;
+    float padWidth = 0;
+    bool PadFrame(float2 mouse, bool down, bool vertical = true)
+    {
+        io.AddMousePosEvent(mouse.X, mouse.Y);
+        io.AddMouseButtonEvent(0, down);
+        ImGui.NewFrame();
+        ImGui.SetNextWindowPos(new float2(20, 20));
+        ImGui.SetNextWindowSize(new float2(420, 420));
+        ImGui.Begin("Gimbal input"u8);
+        bool committed = pad.Draw(ref dot, true, vertical);
+        padCenter = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) * .5f;
+        padWidth = ImGui.GetItemRectSize().X;
+        ImGui.End();
+        ImGui.Render();
+        return committed;
+    }
+    PadFrame(default, false);
+    PadFrame(padCenter, false);
+    if (PadFrame(padCenter, true) || PadFrame(padCenter + new float2(20, -20), true) ||
+        dot.X <= 0 || dot.Y <= 0 || Math.Abs(dot.X - dot.Y) > .01f)
+        throw new Exception("Dragging the gimbal dot should update both angles before committing.");
+    var outside = padCenter + new float2(padWidth, -padWidth);
+    if (PadFrame(outside, true) || Math.Abs(dot.Length() - 1) > .0001f ||
+        !PadFrame(outside, false) || PadFrame(outside, false))
+        throw new Exception("A drag beyond the rim should commit once on release.");
+    dot = default;
+    PadFrame(padCenter, false, false);
+    PadFrame(padCenter, true, false);
+    if (!PadFrame(outside, false, false) || dot.X != 1 || dot.Y != 0)
+        throw new Exception("A single-axis gimbal must keep the other axis centred.");
+    Console.WriteLine("PASS native gimbal pad diagonal drag, rim clamp, release commit and single-axis travel.");
+
     var focus = new PrintWorkspaceFocus();
     void FocusFrame(float2 size, bool otherFocus, bool expectedFocus)
     {

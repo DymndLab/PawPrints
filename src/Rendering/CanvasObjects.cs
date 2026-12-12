@@ -18,7 +18,7 @@ static class CanvasObjects
     public static Box Bounds(RenderScene s, PartLabel[] labels, DrawingObject item) => item.Kind switch
     {
         DrawingObjectKind.View => s.Details.FirstOrDefault(d => d.Definition.ViewId == item.Id)?.Definition.Bounds ?? s.Views.Single(v => v.Id == item.Id).Bounds,
-        DrawingObjectKind.Label => AnnotationText.Bounds(labels.Single(l => l.Id == item.Id)),
+        DrawingObjectKind.Label => AnnotationText.Bounds(labels.Single(l => l.Id == item.Id), s),
         DrawingObjectKind.Text => s.FreeText.Single(t => t.Id == item.Id).Bounds,
         DrawingObjectKind.Dimension => HeightDimensions.Place(s, s.Dimensions.Single(d => d.ViewId == item.Id), false).Bounds,
         DrawingObjectKind.Performance => s.Specs.Single(b => b.Id == item.Id).Bounds,

@@ -72,7 +72,9 @@ static class AnnotationText
     }
 
 
-    public static Box Bounds(PartLabel label)
+    public static Box Bounds(PartLabel label) => Bounds(label, null);
+
+    public static Box Bounds(PartLabel label, RenderScene? scene)
     {
         if (label.Key is { } key)
         {
@@ -85,12 +87,61 @@ static class AnnotationText
             }
             return new(label.X, label.Y, width + (label.Symbol == LabelSymbol.Flag ? FlagPointDepth : 0), 50 * label.TextPercent / 100);
         }
-        var lines = Lines(label);
+        var lines = Lines(label, scene);
         return new(label.X, label.Y, lines.Max(l => l.Length) * NativeText.MonoWidth(label.FontSize) + 6, (lines.Length - 1) * label.LineHeight + label.FontSize);
     }
 
 
     public static string[] Lines(PartLabel label) => label.Key != null ? [label.Key] : Wrap(label.Text + (!label.FlagNote && label.ShowQuantity && label.Quantity > 1 ? $" (QTY {label.Quantity})" : ""), limit: label.FlagNote ? int.MaxValue : 100);
+
+    public static string[] Lines(PartLabel label, RenderScene? scene)
+    {
+        if (scene == null || !label.FlagNote || label.Key != null) return Lines(label);
+        const int columns = 25, gap = 4;
+        float advance = NativeText.MonoWidth(label.FontSize);
+        var tiles = scene.PickingInk.Where(t => t.ViewId != label.ViewId)
+            .Concat(scene.Details.Where(d => d.Definition.ViewId != label.ViewId).Select(d =>
+                new ViewInk(new((int)d.Definition.Bounds.X + 12, (int)d.Definition.Bounds.Y + 12,
+                    d.Pixels.Width, d.Pixels.Height), d.Pixels.Width, d.Pixels.Height, d.Pixels.Ink)))
+            .Where(t => t.Bounds.Right > label.X - gap && t.Bounds.X < label.X + columns * advance + gap &&
+                t.Bounds.Bottom > label.Y - gap).ToArray();
+        if (tiles.Length == 0) return Lines(label);
+
+        string[] words = Clean(label.Text, int.MaxValue).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return Lines(label);
+        var lines = new List<string>();
+        int word = 0, offset = 0;
+        while (word < words.Length)
+        {
+            float top = label.Y + lines.Count * label.LineHeight;
+            int available = columns;
+            foreach (var tile in tiles)
+            {
+                int tx = (int)tile.Bounds.X, ty = (int)tile.Bounds.Y;
+                int left = Math.Max(0, (int)MathF.Floor(label.X - gap) - tx);
+                int right = Math.Min(tile.Width, (int)MathF.Ceiling(label.X + available * advance + gap) - tx);
+                if (right <= left) continue;
+                int bottom = Math.Min(tile.Height, (int)MathF.Ceiling(top + label.FontSize + gap) - ty);
+                for (int y = Math.Max(0, (int)MathF.Floor(top - gap) - ty); y < bottom; y++)
+                {
+                    int hit = tile.Pixels.AsSpan(y * tile.Width + left, right - left).IndexOfAnyExcept((byte)0);
+                    if (hit >= 0)
+                        available = Math.Min(available, (int)MathF.Floor((tx + left + hit - gap - label.X) / advance));
+                }
+            }
+            string line = "";
+            while (word < words.Length)
+            {
+                int length = Math.Min(columns, words[word].Length - offset);
+                if (line.Length + (line.Length == 0 ? 0 : 1) + length > available) break;
+                line += (line.Length == 0 ? "" : " ") + words[word].Substring(offset, length);
+                offset += length;
+                if (offset == words[word].Length) { word++; offset = 0; }
+            }
+            lines.Add(line);
+        }
+        return lines.ToArray();
+    }
 
     const float FlagPointDepth = 18;
 
@@ -141,7 +192,7 @@ static class LeaderRouting
         }
         foreach (var label in visible)
         {
-            var box = AnnotationText.Bounds(label);
+            var box = AnnotationText.Bounds(label, scene);
             var view = scene.Views.FirstOrDefault(v => v.Id == label.ViewId);
             var allowed = label.ManualPlacement ? new Box(0, 0, scene.Width, scene.Height) : PageLayout.Placement(scene.Options);
             if (view == null || !CanvasBounds.Safe(box) || !scene.Options.FreeLayout && (box.X < allowed.X || box.Y < allowed.Y || box.Right > allowed.Right || box.Bottom > allowed.Bottom))
@@ -172,7 +223,7 @@ static class LeaderRouting
                 reason = "Keep view captions and tables clear.";
                 return false;
             }
-            if (visible.Any(other => other.Id != label.Id && !other.ManualPlacement && box.Overlaps(AnnotationText.Bounds(other), 8)))
+            if (visible.Any(other => other.Id != label.Id && !other.ManualPlacement && box.Overlaps(AnnotationText.Bounds(other, scene), 8)))
             {
                 result = [];
                 reason = "Labels need a little space between them.";
@@ -184,7 +235,7 @@ static class LeaderRouting
                 reason = "Move the label off the craft.";
                 return false;
             }
-            var otherBoxes = visible.Where(other => other.Id != label.Id && !other.ManualPlacement).Select(AnnotationText.Bounds).Concat(PrintTables.Reserved(scene, labels)).ToArray();
+            var otherBoxes = visible.Where(other => other.Id != label.Id && !other.ManualPlacement).Select(l => AnnotationText.Bounds(l, scene)).Concat(PrintTables.Reserved(scene, labels)).ToArray();
             if (!TryRoute(scene, label, box, otherBoxes, routes.Where(r => !r.Label.ManualPlacement).ToList(), out var route))
             {
                 result = [];
@@ -206,7 +257,7 @@ static class LeaderRouting
 
 
     public static bool AutomaticRoute(RenderScene scene, PartLabel label, IReadOnlyList<LabelGeometry> existing, out LabelGeometry? route)
-        => TryRoute(scene, label, AnnotationText.Bounds(label), existing.Select(r => r.TextBox).Concat(PrintTables.Reserved(scene, existing.Select(r => r.Label).ToArray())).ToArray(), existing.ToList(), out route);
+        => TryRoute(scene, label, AnnotationText.Bounds(label, scene), existing.Select(r => r.TextBox).Concat(PrintTables.Reserved(scene, existing.Select(r => r.Label).ToArray())).ToArray(), existing.ToList(), out route);
 
 
     static bool ManualRoute(RenderScene scene, PartLabel label, Box box, out LabelGeometry? route)
@@ -233,7 +284,7 @@ static class LeaderRouting
             }
         }
         var start = TextSocket(label, box, end);
-        route = new(label, box, AnnotationText.Lines(label), start, end);
+        route = new(label, box, AnnotationText.Lines(label, scene), start, end);
         return true;
     }
 
@@ -321,7 +372,7 @@ static class LeaderRouting
                 continue;
             if (existing.Any(r => SegmentsNear(start, hit, r.Start, r.End, 12) || SegmentBox(r.Start, r.End, box, 8)))
                 continue;
-            result = new(label, box, AnnotationText.Lines(label), start, hit);
+            result = new(label, box, AnnotationText.Lines(label, scene), start, hit);
             return true;
         }
         return false;
@@ -647,7 +698,7 @@ sealed class AnnotationDocument
             return null;
         }
         reason = "Drag or click to place the label anywhere on the sheet. Right-click to cancel.";
-        int flagNumber = note == null ? 0 : FlagnoteNumbers.Next(Labels);
+        int flagNumber = note == null ? 0 : FlagnoteNumbers.Next(Labels, ChuteDiagram.ReservedNumber(Scene));
         return new(nextId, viewId, partId, AnnotationText.Clean(note ?? Scene.Parts.Single(p => p.Id == partId).Name, note == null ? 80 : int.MaxValue), 0, 0, Tip: tip, Line: line, ManualPlacement: true, FlagNote: note != null,
             Key: note != null ? (Scene.Options.FlagTable ? $"F{flagNumber}" : null) : (Scene.Options.PartsTable ? PrintTables.PartKey(Scene, partId) : null),
             Quantity: note == null ? LabelQuantities.Count(Scene, viewId, partId) : 1, FlagnoteNumber: flagNumber, Symbol: symbol, TextPercent: Scene.Options.LabelPercent);
@@ -766,6 +817,7 @@ static class AnnotationPainting
     public static Sheet Compose(Sheet source, PartLabel[] labels, CancellationToken token, TableLayout? tables = null)
     {
         var scene = source.Scene ?? throw new InvalidOperationException("No annotation geometry.");
+        scene = ChuteDiagram.AssignNote(scene, labels);
         labels = PrintTables.ResolveLabelKeys(scene, labels).Select(l => LabelQuantities.Refresh(scene, l)).ToArray();
         if (tables != null)
         {
@@ -835,7 +887,7 @@ static class AnnotationPainting
         return source.WithPixels(canvas.Pixels) with
         {
             Labels = labels,
-            AppliedWear = wear, ObjectHits = canvas.HitShapes
+            Scene = scene, AppliedWear = wear, ObjectHits = canvas.HitShapes
         };
     }
 

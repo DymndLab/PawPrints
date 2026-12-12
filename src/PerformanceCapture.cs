@@ -79,6 +79,7 @@ static class PerformanceCapture
                 stages.Add(new(sequences[i].Number, sequences[i].Environment == PerformanceEnvironment.Vacuum ? "VAC" : "ASL", p.WetMass, p.InertMass, p.FuelMass, p.DeltaV, p.Phases?.Sum(x => x.Duration) ?? 0, ids, p.AttachedParts?.Select(part => part.StructuralPart).Distinct().Count() ?? 0, props));
             }
         }
-        return new(engines.ToArray(), dry + fuel, dry, fuel, tree.Parts.ToArray().Select(part => part.StructuralPart).Distinct().Count(), size, loading.Select(p => new PropellantAmount(p.Key, p.Value)).ToArray(), stages.ToArray(), unavailable);
+        return new(engines.ToArray(), dry + fuel, dry, fuel, tree.Parts.ToArray().Select(part => part.StructuralPart).Distinct().Count(), size, loading.Select(p => new PropellantAmount(p.Key, p.Value)).ToArray(), stages.ToArray(), unavailable)
+        { Equipment = EquipmentCapture.Take(tree, support) };
     }
 }

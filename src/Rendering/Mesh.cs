@@ -65,6 +65,7 @@ record Mesh(string Name, double[][] Vertices, int[] Indices, double[][] SourceVe
     public Vector3? SolarDirection { get; init; }
     public uint[] ConnectedParts { get; init; } = [];
     [JsonIgnore] public uint? LineworkNode { get; init; }
+    [JsonIgnore] public uint? GimbalNode { get; init; }
     [JsonIgnore] public bool FeatureInk { get; init; }
     [JsonIgnore] public MeshInstance? Instance { get; init; }
     [JsonIgnore] public int VertexCount => Instance?.Source.Positions.Length ?? Vertices.Length;

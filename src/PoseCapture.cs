@@ -24,7 +24,7 @@ static class PoseCapture
     }
 
 
-    public static PoseControl[] Take(PartTree tree, AssemblyCapture assembly, PartSupport support)
+    public static PoseControl[] Take(PartTree tree, AssemblyCapture assembly, PartSupport support, doubleQuat helm)
     {
         var result = new List<PoseControl>();
         Dictionary<uint, AssemblyNode>? nodes = null;
@@ -71,8 +71,89 @@ static class PoseCapture
                         foreach (var match in member.SubtreeModules.Get<KeyframeAnimationModule>())
                             if (match.TemplateId == module.TemplateId)
                                 symmetry.Add(match.Parent.InstanceId);
-            result.Add(new(module.Parent.InstanceId, module.TemplateId, PartNames.Display(module.Parent.Template.Id, module.Parent.Template.DisplayName, support), module.ShowDeployRetract, Math.Clamp(percent, 0, 100), tracks.ToArray(), symmetry.ToArray()));
+            result.Add(new PoseControl(module.Parent.InstanceId, module.TemplateId, PartNames.Display(module.Parent.Template.Id, module.Parent.Template.DisplayName, support), module.ShowDeployRetract, Math.Clamp(percent, 0, 100), tracks.ToArray(), symmetry.ToArray()) { Owner = module.Parent.StructuralPart.InstanceId });
         }
-        return result.ToArray();
+        // Keep the individual nozzle identities for saved poses. Use the strongest
+        // rated nozzle in each controller as the input for its moving nozzles.
+        var drivers = new Dictionary<uint, uint>();
+        foreach (var engines in tree.Modules.Get<EngineController>().ToArray().GroupBy(e => e.Parent.FullPart))
+        {
+            var members = new HashSet<uint>();
+            double highest = 0;
+            uint? driver = null;
+            foreach (var engine in engines)
+            {
+                var conditions = new RocketCoreConditions[Rocket.FindCoreCountMax(engine.Rockets.AsSpan())];
+                foreach (var rocket in engine.Rockets)
+                {
+                    // Includes turbine exhaust and verniers outside the primary core.
+                    foreach (var nozzle in rocket.AllNozzles)
+                        if (nozzle.Parent.GimbalAsmb is { } gimbal && gimbal.CanActuate())
+                            members.Add(gimbal.Parent.InstanceId);
+                    rocket.ComputeCoreConditions(1, conditions);
+                    for (int i = 0; i < rocket.Cores.Length; i++)
+                        foreach (var nozzle in rocket.Cores[i].Nozzles)
+                        {
+                            if (nozzle.Parent.GimbalAsmb is not { } actuator || !actuator.CanActuate()) continue;
+                            double thrust = nozzle.ComputePerformance(in conditions[i], 0).GetTotalThrust();
+                            if (double.IsFinite(thrust) && thrust > highest)
+                            {
+                                highest = thrust;
+                                driver = actuator.Parent.InstanceId;
+                            }
+                        }
+                }
+            }
+            if (driver is { } main)
+                foreach (uint member in members) drivers[member] = main;
+        }
+        var moving = assembly.Geometry.Meshes.Where(m => m.GimbalNode.HasValue).Select(m => m.GimbalNode!.Value).ToHashSet();
+        foreach (var gimbal in tree.Modules.Get<Gimbal>())
+        {
+            var part = gimbal.Parent;
+            if (!moving.Remove(part.InstanceId) || !gimbal.CanActuate()) continue;
+            var state = tree.Gimbals.GetState(gimbal);
+            var frame = double4x4.CreateFromQuaternion(gimbal.Gimbal2Asmb)
+                * double4x4.CreateTranslation(gimbal.PositionAsmb) * part.ComputeMatrixAsmb2VehicleAsmb();
+            if (!M.Invert(Matrix(double4x4.CreateFromQuaternion(state.Gimbal2Asmb) * frame), out var fromCaptured))
+                throw new InvalidDataException("A gimbal has a singular capture transform.");
+            const float degrees = 180 / MathF.PI;
+            var owner = part.StructuralPart;
+            var peers = SymmetricOwners(owner).Select(p => p.InstanceId).ToHashSet();
+            result.Add(new(part.InstanceId, "gimbal/" + gimbal.TemplateId, PartNames.Display(owner.Template.Id, owner.Template.DisplayName, support) + " / Gimbal", false, 0, [])
+            {
+                Owner = owner.InstanceId, Driver = drivers.GetValueOrDefault(part.InstanceId, part.InstanceId), PeerOwners = peers.ToArray(),
+                Gimbal = new(gimbal.AxisY.MaxAngle * degrees, gimbal.AxisZ.MaxAngle * degrees, gimbal.ConstrainToCircle,
+                    new(state.AngleY * degrees, state.AngleZ * degrees), fromCaptured, Matrix(frame)) { HelmFrame = Matrix(double4x4.CreateFromQuaternion(helm)) }
+            });
+        }
+        // If a main nozzle has no drawable mesh, expose its remaining controls.
+        var visible = result.Select(c => c.Part).ToHashSet();
+        return result.Select(c => c.Driver is { } id && !visible.Contains(id) ? c with { Driver = c.Part } : c).ToArray();
+    }
+
+    static IEnumerable<Part> SymmetricOwners(Part owner)
+    {
+        yield return owner;
+        var path = new Stack<Part>();
+        for (Part? root = owner; root != null; root = root.TreeParent)
+        {
+            if (root.SymmetryLink is { } link)
+                foreach (var group in link.Symmetries)
+                    foreach (var member in group.Parts)
+                    {
+                        if (member.Template.Id != root.Template.Id) continue;
+                        Part? corresponding = member;
+                        foreach (var step in path)
+                        {
+                            var matches = corresponding.TreeChildren.Where(c => c.Template.Id == step.Template.Id).ToArray();
+                            corresponding = matches.Length == 1 ? matches[0] : matches.FirstOrDefault(c =>
+                                (c.PositionParentAsmb - step.PositionParentAsmb).Length() < .0001);
+                            if (corresponding == null) break;
+                        }
+                        if (corresponding != null) yield return corresponding;
+                    }
+            path.Push(root);
+        }
     }
 }

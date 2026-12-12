@@ -1,6 +1,6 @@
 # Development
 
-PawPrints is a Windows x64 game mod. The current refactor source targets KSA 2026.11.25.5949 and StarMap 0.5.4. Source builds use the .NET 10 SDK and Python 3.11 or newer. Node.js 22 or newer is needed only for the HTML checklist tests. Players need only the packaged mod, the game and its loader.
+PawPrints 0.6.7 targets KSA 2026.12.7.6067 and StarMap 0.5.4 with separate Windows x64 and Linux x86-64 host fingerprints. Native Linux acceptance is pending. Source builds use the .NET 10 SDK and Python 3.11 or newer. Node.js 22 or newer is needed only for the HTML checklist tests. Players need only the packaged mod, the game and its loader.
 
 ## Configure native prerequisites
 

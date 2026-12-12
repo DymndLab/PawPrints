@@ -11,6 +11,52 @@ static class PoseChecks
         var translations = Enumerable.Range(0, 101).Select(i => Matrix4x4.CreateTranslation(i * .02f, 0, i * .01f)).ToArray();
         var control = new PoseControl(1, "door", "Bay", false, 0, [new(2, 2, [2], translations)]);
         var source = new PoseSource(a, [control], 1, [new(0, "Bay", "bay", [0], NodeId: 1)], new Dictionary<string, Texture>());
+        var nozzle = control with { Key = "gimbal/nozzle", Tracks = [], Part = 2,
+            Gimbal = new(10, 20, true, new(0, 0), Matrix4x4.Identity, Matrix4x4.Identity) };
+        var rig = source with { Controls = [nozzle], Assembly = a with
+        {
+            Geometry = new([mesh with { GimbalNode = 2 }, mesh]), MeshNodes = [2, 2], Internal = [false, false]
+        }, ExteriorCount = 2 };
+        var driver = nozzle with { Driver = 2, Owner = 20, PeerOwners = [20, 30] };
+        var vernier = driver with { Part = 4, Key = "vernier", Gimbal = nozzle.Gimbal! with { LimitY = 0, LimitZ = 40 } };
+        var peer = driver with { Part = 3, Driver = 3, Owner = 30 };
+        var cluster = rig with { Controls = [driver, vernier, peer, vernier with { Part = 5, Driver = 3, Owner = 30 },
+            driver with { Part = 6, Driver = 6, Owner = 60 }] };
+        check(PartPoses.Linked(cluster, driver, true).Length == 4 && PartPoses.Linked(cluster, driver, false).Length == 2 &&
+            vernier.Gimbal!.Follow(driver.Gimbal!, new(5, -10)) == new GimbalAngles(0, -20),
+            "Engine posing includes its single-axis vernier at proportional travel and expands to the linked engines only");
+        var limit = nozzle.Gimbal!.Limit(new(10, -20));
+        var circular = nozzle.Gimbal;
+        var independent = circular with { Circular = false };
+        var diagonal = Vector2.Normalize(new Vector2(-1, 1));
+        check(Vector2.Distance(circular.ToPad(circular.FromPad(2 * diagonal)), diagonal) < .0001f &&
+            circular.FromPad(Vector2.Zero) == new GimbalAngles(0, 0),
+            "The gimbal pad clamps at the rim along the drag direction and has a neutral centre");
+        var corner = independent.FromPad(diagonal);
+        check(Math.Abs(corner.Y + 10) < .0001f && Math.Abs(corner.Z - 20) < .0001f,
+            "A diagonal rim position reaches both full limits on independent-axis engines");
+        foreach (var gimbal in new[] { circular, independent })
+        {
+            var point = new Vector2(.56f, -.23f);
+            check(Vector2.Distance(gimbal.ToPad(gimbal.FromPad(point)), point) < .0001f,
+                "Reopening a posed gimbal returns the dot to its saved position");
+        }
+        var singleAxis = independent with { LimitZ = 0 };
+        check(singleAxis.FromPad(new(1, 1)) == new GimbalAngles(10, 0) &&
+            singleAxis.ToPad(new(10, 0)) == Vector2.UnitX, "Single-axis gimbals use a diameter of the pad");
+        check(Math.Abs(limit.Y - 10 / Math.Sqrt(2)) < .0001 && Math.Abs(limit.Z + 20 / Math.Sqrt(2)) < .0001,
+            "Combined gimbal axes respect the elliptical travel envelope");
+        var nozzlePose = PartPoses.Set([], nozzle, 1, 0, new(10, 0));
+        var insetPose = PartPoses.Set(nozzlePose, nozzle, 1001, 0, new(-10, 0));
+        var inherited = PartPoses.InheritSourceView(insetPose, 1, 1001);
+        var insetGeometry = PartPoses.Apply(rig, inherited, 1001);
+        var mainGeometry = PartPoses.Apply(rig, inherited, 1);
+        check(insetGeometry.Geometry.Meshes[0].PointAt(1).World.Y > 0 && mainGeometry.Geometry.Meshes[0].PointAt(1).World.Y < 0 &&
+            ReferenceEquals(insetGeometry.Geometry.Meshes[1], mesh) && ReferenceEquals(PartPoses.Apply(rig, inherited, 2), rig.Assembly),
+            "Inset and parent accept opposite gimbal angles while static meshes on the same node and other views retain their capture");
+        var saved = System.Text.Json.JsonSerializer.Deserialize<PartPose[]>(System.Text.Json.JsonSerializer.Serialize(insetPose))!;
+        check(saved.SequenceEqual(insetPose) && PartPoses.Setting(PartPoses.InheritSourceView(nozzlePose, 1, 1001), nozzle, 1001)?.Angles == new GimbalAngles(10, 0),
+            "Gimbal angles round trip and insets inherit their parent's pose until overridden");
         var shared = PartPoses.Set([], control, -1, 100);
         var one = PartPoses.Set(shared, control, 2, 25);
         check(PartPoses.Value(one, control, 1) == 100 && PartPoses.Value(one, control, 2) == 25 && PartPoses.Value(one, control, 1001) == 100, "Per-view pose overrides shared pose; details inherit shared pose");

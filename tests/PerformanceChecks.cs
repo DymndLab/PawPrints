@@ -1,4 +1,4 @@
-using Blueprint.Rendering;
+﻿using Blueprint.Rendering;
 using System.Numerics;
 static class PerformanceChecks
 {
@@ -49,6 +49,78 @@ static class PerformanceChecks
         var e = new EngineRating("a", 1, "Test engine", "engine", 0, new(100000, 0, 0), new(80000, 0, 0), 30, 32, .2, "Fuel + Oxidizer", 5, 8, 100);
         var data = new PerformanceData([e, e with { Id = "b", Part = 2 }, e with { Id = "c", Part = 3, Template = "other", Vacuum = new(50000, 0, 0), SeaLevel = new(40000, 0, 0), FlowVac = 10, FlowAsl = 12 }], 5000, 1000, 4000, 12, new(3, 4, 20), [new("Fuel", 4000)], [new(0, "VAC", 5000, 1000, 4000, 2400, 120, ["a", "b"], 10, [new("Fuel", 4000)])]);
         var engine = new SpecBlock(1, new(140, 300, 780, 1600), EnginePart: 1, Fields: (SpecField)511);
+        var equipment = data with { Equipment = [
+            new(1, PartSpecKind.Communications, "Capsule", [new("range", "RANGE TO GROUND", "km", 1500)]),
+            new(1, PartSpecKind.Parachute, "Capsule", [new("diameter", "CANOPY DIAMETER", "m", 18)]),
+            new(9, PartSpecKind.Tank, "Tank", [new("load", "OXYGEN LOADED", "kg", 7), new("capacity", "OXYGEN CAPACITY", "kg", 20)])] };
+        foreach (var artwork in Enum.GetValues<CommsArtwork>())
+        foreach (bool standard in new[] { false, true })
+        {
+            var block = engine with { Kind = PartSpecKind.Communications, CommsArt = artwork, CommsStandard = standard };
+            var ink = new List<Vector2>();
+            var words = new List<string>();
+            float height = CommsDiagram.Layout(equipment, block, 600, 16,
+                (s,p,f) => words.Add(s), (a,z,w) => { ink.Add(a); ink.Add(z); });
+            check(ink.Count > 20 && ink.All(p => p.X >= 0 && p.X <= 600 && p.Y >= 0 && p.Y <= height) &&
+                words.Contains("1500 km") && words.Contains("COMMUNICATIONS | AS BUILT"),
+                $"Comms {artwork} fits the {(standard ? "standard" : "compact")} block with the captured rating");
+        }
+        var tank = engine with { EnginePart = 9, Kind = PartSpecKind.Tank, HiddenMetrics = ["capacity"] };
+        check(equipment.Kinds(1).SequenceEqual([PartSpecKind.Engine, PartSpecKind.Communications, PartSpecKind.Parachute])
+            && SpecMetrics.Rows(equipment, tank).Single().Vacuum == 7 && SpecMetrics.Title(equipment, tank) == "TANK",
+            "A multifunction part offers independent spec types and a tank keeps its own selected fields");
+        var chuteData = data with { Equipment = [new(9, PartSpecKind.Parachute, "Bay",
+            [new("0/TYPE","TYPE","",Text:"Drogue"),new("0/FITTED CANOPIES","COUNT","",2),
+             new("0/CANOPY DIAMETER","DIAMETER","m",5),new("0/DEPLOY G-LIMIT","LIMIT","g",20),
+             new("1/TYPE","TYPE","",Text:"Main"),new("1/FITTED CANOPIES","COUNT","",4),
+             new("1/DEPLOY ALTITUDE","DEPLOY ALTITUDE","m",1200,Deviates:true),new("1/CANOPY DIAMETER","DIAMETER","m",25),new("1/DEPLOY G-LIMIT","LIMIT","g",20)])] };
+        var chute = engine with { EnginePart = 9, Kind = PartSpecKind.Parachute };
+        var threeMain = chuteData with { Equipment = [chuteData.Equipment[0] with
+        {
+            Rows = chuteData.Equipment[0].Rows.Select(r => r.Key == "1/FITTED CANOPIES" ? r with { Vacuum = 3 } : r).ToArray()
+        }] };
+        var crownLines = new List<(Vector2 A,Vector2 B)>();
+        ChuteDiagram.Layout(threeMain, chute with { ChuteFields = ChuteDiagram.Main, ChuteCrown = true },
+            410, 15, (a,z,ink) => crownLines.Add((a,z)));
+        // The centre canopy's right suspension line passes behind the right canopy.
+        var origin = new Vector2(205,15*1.35f+32);
+        bool OnCord(Vector2 point) => Math.Abs(Vector2.Dot(point-origin-new Vector2(45,0),new Vector2(58,45))) < .02f;
+        var spans = crownLines.Where(l => OnCord(l.A) && OnCord(l.B)).ToArray();
+        check(spans.Length > 0 && spans.All(l => l.A.Y > origin.Y+5 && l.B.Y > origin.Y+5) &&
+            spans.Any(l => Vector2.Distance(l.B,origin+new Vector2(0,58)) < .01f),
+            "Front canopy hides the rear cord across its fabric and reveals it below the hem");
+        var captions = new List<string>();
+        var strokes = new List<Vector2>();
+        ChuteDiagram.Layout(chuteData,chute,1000,24,(a,b,ink)=>strokes.Add(a),(s,p,size)=>captions.Add(s));
+        check(captions.Contains("MAIN / 4 FITTED") && captions.Contains("DROGUE / 2 FITTED") &&
+            captions.Count(s=>s.Contains("20 g"))==1 && strokes.Count>0,"Chute diagram draws fitted groups and shares matching limits");
+        captions.Clear();
+        ChuteDiagram.Layout(chuteData,chute with { ChuteFields = ChuteDiagram.Main, ChuteCrown = true },500,24,
+            text:(s,p,size)=>captions.Add(s));
+        check(captions.Contains("MAIN / 4 FITTED") && captions.All(s=>!s.Contains("DROGUE") && !s.Contains("LIMIT")),
+            "Single-group chute preview filters the other group and disabled sections");
+        captions.Clear();
+        ChuteDiagram.Layout(chuteData, chute with { ChuteFields = ChuteDiagram.Main | ChuteDiagram.Limits }, 150, 24,
+            text: (s, p, size) => captions.Add(s));
+        check(captions.Contains("DEPLOY G-LIMIT  20 g"), "A narrow chute column keeps a limit and its value on one row");
+        foreach (string marker in new[] { "*", "FL3" })
+        {
+            captions.Clear();
+            ChuteDiagram.Layout(chuteData, chute, 500, 24, text: (s,p,size) => captions.Add(s), marker: marker);
+            check(captions.Contains("DEPLOY ALTITUDE  1200 m " + marker), "Changed altitude carries " + marker);
+        }
+        check(ChuteDiagram.ShowsDeviation(chuteData, chute) &&
+            !ChuteDiagram.ShowsDeviation(chuteData, chute with { ChuteFields = ChuteDiagram.Main }) &&
+            !ChuteDiagram.ShowsDeviation(chuteData, chute with { ChuteFields = ChuteDiagram.Drogue | ChuteDiagram.Deployment }),
+            "Deviation note follows the visible group and deployment fields");
+        var mainFrame = new GimbalPose(10,10,false,new(0,0),Matrix4x4.Identity,Matrix4x4.Identity);
+        var mirrorFrame = mainFrame with { ToWorld = Matrix4x4.CreateRotationZ(MathF.PI) };
+        var peerAngles = mirrorFrame.Follow(mainFrame,new(4,2));
+        check(Math.Abs(peerAngles.Y+4)<.001 && Math.Abs(peerAngles.Z+2)<.001,
+            "Opposite engine mount receives the same craft-frame gimbal command");
+        var savedTank = System.Text.Json.JsonSerializer.Deserialize<SpecBlock>(System.Text.Json.JsonSerializer.Serialize(tank))!;
+        check(savedTank.Kind == tank.Kind && savedTank.HiddenMetrics.SequenceEqual(tank.HiddenMetrics) &&
+            PerformancePainting.Font(equipment, savedTank) > 0, "Equipment blocks retain their type and field selection when reopened");
         var vehicle = new SpecBlock(2, new(1050, 300, 1050, 1800), Vehicle: true, Fields: (SpecField)131071);
         SpecMetric Row(SpecBlock b, string key) => SpecMetrics.Rows(data, b).Single(r => r.Key == key);
         check(SpecMetrics.Engines(data, engine).Length == 2 && Row(engine, "thrust").Vacuum == 100, "Identical grouping shows quantity while per-engine ratings stay per engine");
@@ -108,6 +180,57 @@ static class PerformanceChecks
         var paper = new Canvas(options.Page.Width, options.Page.Height, colors.Paper, colors.Ink, options);
         var owners = Enumerable.Repeat(-1, options.Page.Width * options.Page.Height).ToArray();
         var scene = new RenderScene(paper.Pixels, owners, [], [], options: options).WithPerformance(data);
+        PartLabel[] flags = [new(1, 0, 0, "Existing", 0, 0, FlagNote: true, FlagnoteNumber: 1),
+            new(2, 0, 0, "Hidden", 0, 0, Visible: false, FlagNote: true, FlagnoteNumber: 4)];
+        var chuteScene = scene.WithPerformance(chuteData).WithSpecs([chute]).WithOptions(options with { FlagTable = true });
+        chuteScene = ChuteDiagram.AssignNote(chuteScene, flags);
+        check(ChuteDiagram.Marker(chuteScene, flags) == "FL5", "Chute reference follows existing and hidden flagnotes");
+        var tableOff = ChuteDiagram.AssignNote(chuteScene.WithOptions(options with { FlagTable = false }), flags);
+        int nextFlag = FlagnoteNumbers.Next(flags, ChuteDiagram.ReservedNumber(tableOff));
+        flags = [..flags, new(3, 0, 0, "Later", 0, 0, FlagNote: true, FlagnoteNumber: nextFlag)];
+        check(nextFlag == 6 && ChuteDiagram.Marker(tableOff, flags) == "*" &&
+            !PrintTables.Rows(tableOff, flags, 1).Any(r => r.Text == ChuteDiagram.DeviationNote),
+            "Disabling table switches to footnote and keeps its number reserved");
+        var tableOn = ChuteDiagram.AssignNote(tableOff.WithOptions(chuteScene.Options), flags);
+        check(ChuteDiagram.Marker(tableOn, flags) == "FL5" &&
+            PrintTables.Rows(tableOn, flags, 1).Select(r => r.Key).SequenceEqual(new[] { "F1", "FL5", "F6" }),
+            "Restoring the table keeps the chute and subsequent notes in creation order");
+        var multiData = equipment with { Equipment = [.. equipment.Equipment,
+            new(1,PartSpecKind.Tank,"Capsule",[new("volume","STORAGE VOLUME","m3",3)])] };
+        var comboBlock = engine with { Kind = PartSpecKind.Communications, AdditionalKinds = [PartSpecKind.Tank] };
+        var multiCanvas = new Canvas(options.Page.Width,options.Page.Height,colors.Paper,colors.Ink,options);
+        PerformancePainting.Paint(multiCanvas,scene.WithPerformance(multiData).WithSpecs([comboBlock]),[]);
+        check(multiCanvas.Runs.Count(r => r.Text == "CAPSULE") == 1 &&
+            multiCanvas.Runs.Any(r => r.Text == "RANGE TO GROUND") && multiCanvas.Runs.Any(r => r.Text == "STORAGE VOLUME"),
+            "Combined capsule block paints one part name and both equipment sections");
+        foreach (bool standard in new[] { false, true })
+        {
+            var combined = comboBlock with { CommsStandard = standard };
+            var canvas = new Canvas(options.Page.Width,options.Page.Height,colors.Paper,colors.Ink,options);
+            PerformancePainting.Paint(canvas,scene.WithPerformance(multiData).WithSpecs([combined]),[]);
+            check(canvas.Runs.Single(r => r.Text == "1500 km").X == canvas.Runs.Single(r => r.Text == "3 m3").X &&
+                canvas.Runs.First(r => r.Text.StartsWith("COMMUNICATIONS")).Height ==
+                canvas.Runs.First(r => r.Text == "TANK | AS BUILT").Height,
+                $"Combined specs share a value column and subtitle size (standard={standard})");
+        }
+        check(multiCanvas.Runs.Single(r => r.Text == "CAPSULE").Bold &&
+            multiCanvas.Runs.Single(r => r.Text == "TANK | AS BUILT").Bold &&
+            multiCanvas.Runs.Single(r => r.Text == "COMMUNICATIONS | AS BUILT").Bold,
+            "Combined block title and both equipment subtitles print in bold");
+        check(PerformancePainting.Height(chuteData,chute,24,flagTable:true) <
+            PerformancePainting.Height(chuteData,chute,24), "Table references release the chute footnote space");
+        foreach (string title in new[] { "TANK | AS BUILT", "COMMUNICATIONS | AS BUILT" })
+        {
+            var header = multiCanvas.Runs.Single(r => r.Text == title);
+            int pixel = (header.Y * options.Page.Width + (int)comboBlock.Bounds.X + 12) * 3;
+            int right = pixel + 3 * (int)MathF.Ceiling(header.Text.Length * NativeText.MonoWidth(header.Height) + header.Height + 2);
+            check(header.X == comboBlock.Bounds.X + 12 + header.Height / 2 &&
+                multiCanvas.Pixels[pixel-3] != (byte)colors.Ink.X && multiCanvas.Pixels[right] != (byte)colors.Ink.X,
+                title + " has an inset band fitted to the lettering");
+            check(header.Color == colors.Paper && multiCanvas.Pixels[pixel] == (byte)colors.Ink.X &&
+                multiCanvas.Pixels[pixel+1] == (byte)colors.Ink.Y && multiCanvas.Pixels[pixel+2] == (byte)colors.Ink.Z,
+                title + " uses paper lettering on a solid ink band");
+        }
         var namedData = data with { CraftName = "NewRocket_1" };
         var namedOptions = options with { TitleBlock = new(Title: "Moon Lander") };
         var namedBlock = vehicle with { Fields = SpecField.Name | SpecField.Thrust };
@@ -170,7 +293,7 @@ static class PerformanceChecks
         var timer = System.Diagnostics.Stopwatch.StartNew();
         var path = SpecLeaderRouting.Route(routingScene, routedBlock, []);
         timer.Stop();
-        check(path.Length is >= 2 and <= 4 && Math.Abs(path[0].Y - path[1].Y) < .1f, "Engine leader uses at most two bends and enters its block horizontally");
+        check(path.Length is >= 2 and <= 4 && SpecLeaderRouting.Sockets(routedBlock.Bounds).Contains(path[0]), "Engine leader uses at most two bends and connects at a side midpoint or corner");
         check(LeaderRouting.FirstHit(routingScene, new(1000, 830), new(459, 830), out _, out int blocked) && blocked == 1, "Routing regression reproduces the old straight leader crossing landing gear");
         check(path.Length > 2 && Enumerable.Range(1, path.Length - 1).All(i => LeaderRouting.ClearStroke(routingScene, path[i - 1], path[i], i == path.Length - 1 ? 0 : -1, i == path.Length - 1 ? LeaderTip.Dot : LeaderTip.None)), "Bent engine leader clears intervening parts and lands on the visible engine edge");
         check(timer.Elapsed.TotalSeconds < 5, "Engine detour search remains bounded on the obstructed fixture");
@@ -189,8 +312,18 @@ static class PerformanceChecks
             .WithSpecs([borderBlock]);
         var borderPath = SpecLeaderRouting.Route(borderScene, borderBlock, []);
         check(borderPath.Length is >= 2 and <= 4 && borderPath.All(PageLayout.Placement(options).Contains)
-            && borderPath[0].Y < 130 && borderPath[0].Y == borderPath[1].Y,
+            && borderPath[0].Y < 130 && SpecLeaderRouting.Sockets(borderBlock.Bounds).Contains(borderPath[0]),
             "Spec leaders use the current printed border, including the top margin reclaimed for views");
+        var manual = SpecLeaderRouting.PinBoxEnd(borderBlock with { LeaderSocket = 7 }, new(397,73));
+        var manualPath = SpecLeaderRouting.Route(borderScene,manual,[]);
+        check(manualPath.Length >= 2 && manualPath[0] == new Vector2(400,73),
+            "Dragging the leader overrides a saved midpoint with the exact edge position");
+        var reopened = System.Text.Json.JsonSerializer.Deserialize<SpecBlock>(
+            System.Text.Json.JsonSerializer.Serialize(manual))!;
+        var resized = reopened with { Bounds = new(450,80,190,100) };
+        var resizedPath = SpecLeaderRouting.Route(borderScene,resized,[]);
+        check(resizedPath.Length >= 2 && resizedPath[0] == new Vector2(450,106),
+            "Manual leader retains its edge fraction on reopen, move and resize");
         var routeCanvas = new Canvas(options.Page.Width, options.Page.Height, colors.Paper, colors.Ink, options);
         for (int q = 0; q < routeOwners.Length; q++)
             if (routeOwners[q] >= 0)
@@ -316,3 +449,4 @@ static class PerformanceChecks
                 }
     }
 }
+

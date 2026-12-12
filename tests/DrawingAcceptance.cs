@@ -958,13 +958,16 @@ static class DrawingAcceptance
                 {
                     if (!Drawing.Equals(before))
                         throw new Exception("Generate moved views");
-                    Call("ShowTable", 0);
+                    // The Layout checkbox changes the pending print settings.
+                    // Exercise the same preview update the workspace submits.
+                    Set("partsTable", true);
+                    Call("StartSettingsPreview", Mod.GetProperty("Options", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null));
                     phase = 15;
                 }
                 else if (phase == 15)
                 {
                     if (Get(Get(Sheet, "Options"), "PartsTable") is not true)
-                        throw new Exception("Table not placed");
+                        throw new Exception("Parts table setting was not applied: " + Field("status"));
                     Call("UndoAnnotations", false);
                     phase = 16;
                 }

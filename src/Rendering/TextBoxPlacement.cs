@@ -85,7 +85,7 @@ static class TextBoxPlacement
             .Concat(scene.Dimensions.Select(d => HeightDimensions.Place(scene, d, false).Bounds))
             .Concat(scene.Kittens.Select(k => KittenReferences.Bounds(scene, k)))
             .Concat(scene.FreeText.Where(b => b.Id != except).Select(b => b.Bounds))
-            .Concat(labels.Where(l => l.Visible).Select(AnnotationText.Bounds))
+            .Concat(labels.Where(l => l.Visible).Select(l => AnnotationText.Bounds(l, scene)))
             .Append(PageLayout.TitleBounds(scene.Options)).Distinct().ToArray();
         var leaders = routes.Select(r => (r.Start, r.End)).ToList();
         if (specLeaders != null)

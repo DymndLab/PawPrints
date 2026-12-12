@@ -239,6 +239,21 @@ static class GenerationRecoveryChecks
         var inset = ExplodedPainting.Compose(baseSheet, baseSheet, [magnified], [], default);
         var tile = inset.Scene!.Details.Single();
         lens = tile.Definition.Magnification!;
+        var targetPart = baseSheet.Scene.Visible.First(pair => pair.Key.View == primary.Id).Key.Part;
+        uint nozzleNode = source.Parts.Single(p => p.Id == targetPart).NodeId!.Value;
+        var nozzle = new PoseControl(nozzleNode, "gimbal/test", "Nozzle", false, 0, [])
+        {
+            Gimbal = new(30, 30, true, new(0, 0), Matrix4x4.Identity, Matrix4x4.Identity)
+        };
+        var nozzleMeshes = source.Assembly.Geometry.Meshes.Select((m, i) =>
+            source.Assembly.MeshNodes[i] == nozzleNode ? m with { GimbalNode = nozzleNode } : m).ToArray();
+        var rig = source with { Controls = [nozzle], Assembly = source.Assembly with { Geometry = new(nozzleMeshes) } };
+        var detailPose = PartPoses.Set([], nozzle, tile.Definition.ViewId, 0, new(20, -15));
+        var tilted = PosePainting.Rebuild(inset with { PoseSource = rig }, detailPose, default);
+        var neutral = PosePainting.Rebuild(tilted, [], default);
+        check(!tilted.Scene!.Details.Single().Pixels.Ink.SequenceEqual(tile.Pixels.Ink) &&
+            tilted.PoseMain!.Rgb.SequenceEqual(neutral.PoseMain!.Rgb) && neutral.Rgb.SequenceEqual(inset.Rgb),
+            "A detail-only gimbal change redraws nozzle ink, leaves the parent print intact and resets pixel for pixel");
         check(tile.CaptionFont == options.ViewCaptionFont && baseSheet.Scene.Captions.All(c => c.FontSize == tile.CaptionFont),
             "Detail and orthographic caption defaults share the layout font height");
         var normalFrame = new ProjectionFrame(128, 128, 10, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);

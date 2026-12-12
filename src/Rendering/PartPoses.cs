@@ -2,9 +2,72 @@ using System.Numerics;
 namespace Blueprint.Rendering;
 
 sealed record PoseTrack(uint Node, int Depth, uint[] Descendants, Matrix4x4[] Deltas);
-sealed record PoseControl(uint Part, string Key, string Name, bool DeployRetract, int CapturedPercent, PoseTrack[] Tracks, uint[]? SymmetryParts = null);
+sealed record GimbalAngles(float Y, float Z);
+sealed record GimbalPose(float LimitY, float LimitZ, bool Circular, GimbalAngles Captured,
+    Matrix4x4 FromCaptured, Matrix4x4 ToWorld)
+{
+    public Matrix4x4 HelmFrame { get; init; } = Matrix4x4.Identity;
+    public GimbalPose InHelmFrame() => this with { ToWorld = HelmFrame };
+
+    public GimbalAngles Limit(GimbalAngles angles)
+    {
+        float y = Math.Clamp(angles.Y, -LimitY, LimitY), z = Math.Clamp(angles.Z, -LimitZ, LimitZ);
+        float radius = Circular ? new Vector2(LimitY > 0 ? y / LimitY : 0, LimitZ > 0 ? z / LimitZ : 0).Length() : 0;
+        return radius > 1 ? new(y / radius, z / radius) : new(y, z);
+    }
+
+    // Pad coordinates have +Y to the right and +Z up. For two independent
+    // axes the rim follows the square's boundary, including its four corners.
+    public GimbalAngles FromPad(Vector2 point)
+    {
+        if (LimitY == 0) point.X = 0;
+        if (LimitZ == 0) point.Y = 0;
+        float radius = point.Length();
+        if (radius > 1) point /= radius;
+        if (!Circular && LimitY > 0 && LimitZ > 0 && radius > 0)
+            point *= Math.Min(radius, 1) / Math.Max(Math.Abs(point.X), Math.Abs(point.Y));
+        return Limit(new(point.X * LimitY, point.Y * LimitZ));
+    }
+
+    public Vector2 ToPad(GimbalAngles angles)
+    {
+        var a = Limit(angles);
+        var point = new Vector2(LimitY > 0 ? a.Y / LimitY : 0, LimitZ > 0 ? a.Z / LimitZ : 0);
+        if (!Circular && LimitY > 0 && LimitZ > 0 && point != Vector2.Zero)
+            point *= Math.Max(Math.Abs(point.X), Math.Abs(point.Y)) / point.Length();
+        return point;
+    }
+
+    public GimbalAngles Follow(GimbalPose main, GimbalAngles command)
+    {
+        var normalized = new Vector3(main.LimitY > 0 ? command.Y / main.LimitY : 0,
+            main.LimitZ > 0 ? command.Z / main.LimitZ : 0, 0);
+        if (Matrix4x4.Decompose(main.ToWorld, out _, out var sourceRotation, out _) &&
+            Matrix4x4.Decompose(ToWorld, out _, out var targetRotation, out _))
+            normalized = Vector3.Transform(Vector3.Transform(normalized, sourceRotation), Quaternion.Inverse(targetRotation));
+        return Limit(new(normalized.X * LimitY, normalized.Y * LimitZ));
+    }
+
+    public Matrix4x4 Delta(GimbalAngles requested)
+    {
+        var angle = Limit(requested);
+        // Native Y and Z correspond to print X and Y. KSA applies Y first.
+        return FromCaptured * Matrix4x4.CreateRotationX(angle.Y * MathF.PI / 180)
+            * Matrix4x4.CreateRotationY(angle.Z * MathF.PI / 180) * ToWorld;
+    }
+}
+sealed record PoseControl(uint Part, string Key, string Name, bool DeployRetract, int CapturedPercent, PoseTrack[] Tracks, uint[]? SymmetryParts = null)
+{
+    public GimbalPose? Gimbal { get; init; }
+    public uint? Driver { get; init; }
+    public uint[] PeerOwners { get; init; } = [];
+    public uint? Owner { get; init; }
+}
 // View -1 is shared by all main views and details; a view ID overrides it.
-sealed record PartPose(uint Part, string Key, int View, int Percent);
+sealed record PartPose(uint Part, string Key, int View, int Percent)
+{
+    public GimbalAngles? Angles { get; init; }
+}
 sealed record PoseSource(AssemblyCapture Assembly, PoseControl[] Controls, int ExteriorCount, LabelPart[] Parts, IReadOnlyDictionary<string, Texture> Maps, PerformanceData? Performance = null)
 {
     public long DetachedGeometryBytes { get; init; }
@@ -13,18 +76,27 @@ sealed record PoseSource(AssemblyCapture Assembly, PoseControl[] Controls, int E
 static class PartPoses
 {
 
-    public static int? Value(PartPose[] poses, PoseControl control, int view) =>
-        (poses.LastOrDefault(p => p.Part == control.Part && p.Key == control.Key && p.View == view)
-        ?? poses.LastOrDefault(p => p.Part == control.Part && p.Key == control.Key && p.View == -1))?.Percent;
+    public static int? Value(PartPose[] poses, PoseControl control, int view) => Setting(poses, control, view)?.Percent;
 
-    public static PartPose[] Set(PartPose[] poses, PoseControl control, int view, int? percent)
+    public static PartPose[] InheritSourceView(PartPose[] poses, int parent, int detail) =>
+        [.. poses.Where(p => p.View == parent).Select(p => p with { View = detail }), .. poses];
+
+    public static PartPose? Setting(PartPose[] poses, PoseControl control, int view) =>
+        poses.LastOrDefault(p => p.Part == control.Part && p.Key == control.Key && p.View == view)
+        ?? poses.LastOrDefault(p => p.Part == control.Part && p.Key == control.Key && p.View == -1);
+
+    public static PartPose[] Set(PartPose[] poses, PoseControl control, int view, int? percent, GimbalAngles? angles = null)
     {
         var kept = poses.Where(p => p.Part != control.Part || p.Key != control.Key || (view != -1 && p.View != view)).ToArray();
-        return percent is { } value ? [.. kept, new(control.Part, control.Key, view, Math.Clamp(value, -1, 100))] : kept;
+        return percent is { } value ? [.. kept, new PartPose(control.Part, control.Key, view, Math.Clamp(value, -1, 100))
+            { Angles = angles == null ? null : control.Gimbal?.Limit(angles) }] : kept;
     }
 
-    public static PoseControl[] Linked(PoseSource source, PoseControl control, bool symmetry) => symmetry
-        ? source.Controls.Where(c => c.Key == control.Key && (c.Part == control.Part || (control.SymmetryParts ?? []).Contains(c.Part))).ToArray() : [control];
+    public static PoseControl[] Linked(PoseSource source, PoseControl control, bool symmetry) => control.Driver.HasValue
+        ? source.Controls.Where(c => c.Driver == control.Driver || symmetry && c.Driver.HasValue &&
+            c.Owner is { } owner && control.PeerOwners.Contains(owner) &&
+            source.Controls.Any(main => main.Part == c.Driver && main.Key == control.Key && main.Driver == main.Part)).ToArray()
+        : symmetry ? source.Controls.Where(c => c.Key == control.Key && (c.Part == control.Part || (control.SymmetryParts ?? []).Contains(c.Part))).ToArray() : [control];
 
     public static PartPose[] SetLinked(PoseSource source, PartPose[] poses, PoseControl control, int view, int? percent, bool symmetry)
     {
@@ -37,7 +109,8 @@ static class PartPoses
     {
         var available = views.ToHashSet();
         foreach (var p in poses)
-            if (p.Percent is < -1 or > 100 || p.View != -1 && !available.Contains(p.View) || !source.Controls.Any(c => c.Part == p.Part && c.Key == p.Key))
+            if (p.Percent is < -1 or > 100 || p.View != -1 && !available.Contains(p.View) || !source.Controls.Any(c => c.Part == p.Part && c.Key == p.Key &&
+                (p.Angles == null ? c.Gimbal == null || p.Percent == -1 : c.Gimbal != null && p.Percent >= 0 && float.IsFinite(p.Angles.Y) && float.IsFinite(p.Angles.Z))))
                 throw new InvalidOperationException("A posed part or view is no longer available. Restore it or reset its pose before generating. The previous print is unchanged.");
     }
 
@@ -50,7 +123,11 @@ static class PartPoses
             .SelectMany(x => x.Control.Tracks.Select(t => (Track: t, Percent: x.Percent!.Value))).OrderByDescending(x => x.Track.Depth))
             foreach (uint node in item.Track.Descendants)
                 transforms[node] = (transforms.TryGetValue(node, out var previous) ? previous : Matrix4x4.Identity) * item.Track.Deltas[item.Percent];
-        if (transforms.Count == 0)
+        var gimbals = new Dictionary<uint, Matrix4x4>();
+        foreach (var c in source.Controls)
+            if (c.Gimbal is { } gimbal && Setting(poses, c, view)?.Angles is { } angles)
+                gimbals[c.Part] = gimbal.Delta(angles);
+        if (transforms.Count == 0 && gimbals.Count == 0)
             return source.Assembly;
         var a = source.Assembly;
         foreach (var mesh in a.Geometry.Meshes.Where(m => m.ConnectedParts.Length > 1))
@@ -61,9 +138,10 @@ static class PartPoses
         }
         var meshes = a.Geometry.Meshes.Select((m, i) =>
         {
-            if (!transforms.TryGetValue(a.MeshNodes[i], out var matrix))
-                return m;
-            return m.ApplyPose(matrix);
+            bool animated = transforms.TryGetValue(a.MeshNodes[i], out var matrix);
+            if (m.GimbalNode is { } node && gimbals.TryGetValue(node, out var rotation))
+                return m.ApplyPose(animated ? rotation * matrix : rotation);
+            return animated ? m.ApplyPose(matrix) : m;
         }).ToArray();
         var nodes = a.Nodes.Select(n =>
         {
