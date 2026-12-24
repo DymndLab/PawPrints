@@ -12,7 +12,7 @@ VAC and ASL columns can be selected independently. Engine fields include name, q
 
 Engine leaders share the label/flagnote ink renderer and endpoint styles. Routes avoid visible craft and other panels, use up to two bends and meet the block horizontally. If no clear route exists, the leader is omitted; moving the block can expose an approach. Print-wide styles update existing leaders; individual block overrides are also supported.
 
-Tank blocks show stored and full-capacity mass for the captured contents. Parachute blocks show fitted canopies and their deployment and load ratings. Antenna blocks show the installed rating and ground range under the current communications settings.
+Tank blocks show stored and full-capacity mass for the captured contents. Parachute blocks show fitted canopies and their deployment and load ratings. Antenna blocks show the installed range power. With **Require Signal** on, each antenna's range to ground uses KSA's standard launch pad and the current range settings. With **Antenna Power & Gain** on, the same row shows the longest two-way range among the shared bands. KSA handles older antenna definitions that supply only range power.
 
 ## Calculation basis
 

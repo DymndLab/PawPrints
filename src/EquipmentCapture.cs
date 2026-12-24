@@ -5,6 +5,11 @@ namespace Blueprint;
 
 static class EquipmentCapture
 {
+    // Keep one ground row per antenna. With Power & Gain enabled KSA selects
+    // the longest two-way reach across bands shared with the launch pad.
+    internal static double GroundRangeKm(Antenna antenna, CommsRules rules) =>
+        CommsLinkBudget.RangeToGround(antenna.Specs, GroundStationTemplate.Pad, rules).Range / 1000;
+
     public static PartRating[] Take(PartTree tree, PartSupport support)
     {
         var ratings = new List<PartRating>();
@@ -64,9 +69,7 @@ static class EquipmentCapture
                 string prefix = antennas.Length > 1 ? "ANT " + (i + 1) + " / " : "";
                 rows.Add(new(i + "/rating", prefix + "ANTENNA RANGE POWER", "km", antenna.RangePowerMeters / 1000));
                 if (!Universe.Rules.RequireSignal) continue;
-                // Standard ground endpoint used by 6067's Antenna.DrawPartInfo.
-                double range = Antenna.ComputeRange(rules.VehiclePower(antenna.RangePowerMeters), rules.StationPower(GroundStationTemplate.PAD_RANGE_POWER_METERS));
-                rows.Add(new(i + "/ground", prefix + "RANGE TO GROUND", "km", range / 1000));
+                rows.Add(new(i + "/ground", prefix + "RANGE TO GROUND", "km", GroundRangeKm(antenna, rules)));
                 if (rules.RelayPower)
                     rows.Add(new(i + "/relay", prefix + "RELAY POWER", "W", antenna.RelayConsumed.Value()));
             }

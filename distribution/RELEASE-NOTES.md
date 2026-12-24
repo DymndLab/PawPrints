@@ -1,3 +1,11 @@
+# PawPrints 0.6.8
+
+This compatibility update requires **KSA 2026.12.16.6121** and **StarMap 0.5.4**. If you're still on KSA 6067, keep [PawPrints 0.6.7](https://github.com/DymndLab/PawPrints/releases/tag/v0.6.7).
+
+In **Part Specs**, **Range to Ground** now follows KSA's **Antenna Power & Gain** setting. With the setting on, the drawing shows the longest two-way range the antenna can reach on a band it shares with the launch pad. The drawing tools and layout are unchanged.
+
+Use `PawPrints-0.6.8.zip` for Windows x64 or Linux x86-64. Native Linux testing is still pending.
+
 # PawPrints 0.6.7
 
 For KSA 2026.12.7.6067 and StarMap 0.5.4. The shared ZIP includes Windows x64 and Linux x86-64 libraries. Native Linux verification is pending.

@@ -17,7 +17,7 @@ Editable drawings use `DrawingProjectControls.cs` and the bounded project codec 
 
 | Area | Entry points |
 | --- | --- |
-| Generation, recovery and template selection | `WorkspaceHeader.cs`, `GenerationControls.cs`, `PrintRecoveryControls.cs`, `TemplateGallery.cs`, `BoxLayoutControls.cs` |
+| Generation, recovery and template selection | `WorkspaceHeader.cs`, `GenerationControls.cs`, `PrintRecoveryControls.cs`, `TemplateGallery.cs` |
 | Main views, projection links and scale | `DrawingControls.cs`, `ViewSizeControls.cs`, `ViewAlignmentControls.cs` |
 | Annotations and tables | `PlacementControls.cs`, `PreferencesControls.cs`, `AnnotationEditor.cs`, `AnnotationActions.cs`, `TableEditor.cs` |
 | Exploded views and print-only movement | `ExplodedEditor.cs`, `PoseControls.cs` |

@@ -254,7 +254,15 @@ static class PoseAcceptance
                         throw new Exception("Generate lost pose: " + Field("status"));
                     var control = ((Array)Get(source!, "Controls")).GetValue(0)!;
                     var view = ((Array)Get(scene, "Views")).GetValue(0)!;
-                    Call("BeginPose", Get(control, "Part"), 0, Get(view, "Id"));
+                    // Match the context menu's node and structural label. Label 0
+                    // can belong to an entirely different part on this drawing.
+                    var owner = Get(control, "Owner");
+                    var label = ((Array)Get(scene, "Parts")).Cast<object>()
+                        .Single(p => Equals(Get(p, "NodeId"), owner));
+                    Call("BeginPose", Get(control, "Part"), Get(label, "Id"), Get(view, "Id"));
+                    if (!((Array)Field("poseChoices")!).Cast<object>().Any(c =>
+                        Equals(Get(c, "Part"), Get(control, "Part")) && Equals(Get(c, "Key"), Get(control, "Key"))))
+                        throw new Exception("Pose picker omitted the selected part's animation");
                     phase = 9;
                     frame = 0;
                 }

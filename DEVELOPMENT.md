@@ -1,6 +1,6 @@
 # Development
 
-PawPrints 0.6.7 targets KSA 2026.12.7.6067 and StarMap 0.5.4 with separate Windows x64 and Linux x86-64 host fingerprints. Native Linux acceptance is pending. Source builds use the .NET 10 SDK and Python 3.11 or newer. Node.js 22 or newer is needed only for the HTML checklist tests. Players need only the packaged mod, the game and its loader.
+PawPrints 0.6.8 targets KSA 2026.12.16.6121 and StarMap 0.5.4 with separate Windows x64 and Linux x86-64 host fingerprints. Native Linux acceptance is pending. Source builds use the .NET 10 SDK and Python 3.11 or newer. Node.js 22.22.2+, 24.15.0+ or 26+ is needed only for the HTML checklist tests. Players need only the packaged mod, the game and its loader.
 
 ## Configure native prerequisites
 
@@ -76,6 +76,8 @@ Company logos use the built-in Windows PNG decoder through WIC. Image resizing a
 `python tools/acceptance.py` prepares a disposable StarMap profile and explicitly launches one game with a separate QA driver. The default drawing scenario can be replaced by `--performance` or `--poses`; `--hold` leaves the game open after completion. `--package <release.zip>` installs and tests an exact copy of the supplied archive after preparing the test profile. The test-only driver is never included in the release. The native suite additionally needs a local `.local/vehicles/Lander_1/vehicle.xml`; stock Gemini7 and Rocket are copied from the installed game. First-use folder selection, focus/keyboard behavior and general UI acceptance still require manual checks in [the manual checklist](tests/manual/checklist.html).
 
 Close KSA before running native acceptance. The launcher refuses to start a second instance. Record failed runs alongside successful ones. The drawing fixture supplies its own projection coordinates and ignores physical pointer hover during placement.
+
+For a new disposable profile the driver leaves PC logging off and hides the controls guide. It preserves existing title preferences. Dismiss any KSA welcome popup before evaluating editor results. The performance scenario checks the captured ground range and exercises both communications rules on copies of the settings, comparing the result with the range-power formula or the longest individual band range.
 
 ## Publication checks
 

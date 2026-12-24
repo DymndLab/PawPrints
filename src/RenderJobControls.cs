@@ -69,13 +69,6 @@ public sealed partial class BlueprintMod
         renderAppliesSettings = renderAdoptsHistory = false;
         creatingBlank = captureForView = captureForDetail = detailCommitQueued = false;
     }
-
-    static void RememberAcceptedDocument()
-    {
-        acceptedDocument = document?.Fork();
-        acceptedDefinition = sheet != null && document != null ? DrawingDefinitions.FromAccepted(sheet, document) : null;
-    }
-
     static void RestoreAcceptedDocument()
     {
         if (document != null && acceptedDocument?.Id == document.Id)

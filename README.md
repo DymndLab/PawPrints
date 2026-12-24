@@ -10,7 +10,7 @@ Open **Tutorials** in the drawing toolbar to browse the animated guides. Choose 
 
 ## Get started
 
-**PawPrints 0.6.7** requires **KSA 2026.12.7.6067** and **StarMap 0.5.4**. The package includes Windows x64 and Linux x86-64 libraries. Native Linux verification for this version is pending.
+**PawPrints 0.6.8** requires **KSA 2026.12.16.6121** and **StarMap 0.5.4**. The package includes Windows x64 and Linux x86-64 libraries. Native Linux verification for this version is pending.
 
 Install the complete release folder, including the Linux drawing library.
 
@@ -21,6 +21,12 @@ Install the complete release folder, including the Linux drawing library.
 Use **Save Drawing** to keep an editable project for the current craft. Large craft and high-resolution sheets can use substantial memory. Compatibility with third-party parts varies with their implementation.
 
 For problems, [open an issue](https://github.com/DymndLab/PawPrints/issues) with reproduction steps and your PawPrints, KSA and StarMap versions. See [security and local data](SECURITY.md) before sharing logs or files.
+
+## New in 0.6.8
+
+**Range to Ground** in Part Specs now follows KSA's **Antenna Power & Gain** setting. With it enabled, the drawing shows the longest two-way range on a band the antenna shares with the launch pad.
+
+For KSA 6067, use [PawPrints 0.6.7](https://github.com/DymndLab/PawPrints/releases/tag/v0.6.7).
 
 ## New in 0.6.7
 
