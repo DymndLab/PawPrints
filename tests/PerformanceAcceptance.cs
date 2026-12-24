@@ -38,6 +38,19 @@ static class PerformanceAcceptance
 
     static string State() => string.Join(";", KSA.Program.Editor!.EditingSpace.Parts!.Parts.ToArray().SelectMany(p => p.SubParts.ToArray().Prepend(p)).Distinct().OrderBy(p => p.InstanceId).Select(p => $"{p.InstanceId}:{p.PositionParentAsmb}:{p.Asmb2ParentAsmb}:{p.Scale}"));
 
+    static double ExpectedGroundKm(Antenna antenna, CommsRules rules)
+    {
+        if (!rules.LinkBudget)
+            return Antenna.ComputeRange(rules.VehiclePower(antenna.RangePowerMeters),
+                rules.StationPower(GroundStationTemplate.PAD_RANGE_POWER_METERS)) / 1000;
+
+        // Compare against the individual distances shown in KSA's part window.
+        var bands = CommsBandLibrary.Bands;
+        var radio = antenna.Specs.RadioFor(bands);
+        var pad = GroundStationTemplate.Pad.RadioFor(bands);
+        return Enumerable.Range(0, bands.Length).Max(i => CommsLinkBudget.RangeOnBand(radio, pad, i, rules)) / 1000;
+    }
+
     static void CheckEquipment(PartTree tree, object data)
     {
         var blocks = ((Array)Get(data, "Equipment")).Cast<object>().ToDictionary(
@@ -62,8 +75,17 @@ static class PerformanceAcceptance
             {
                 Near(Value(rows, i + "/rating"), antenna.RangePowerMeters / 1000, .001, "Antenna rating");
                 if (Universe.Rules.RequireSignal)
-                    Near(Value(rows, i + "/ground"), Antenna.ComputeRange(rules.VehiclePower(antenna.RangePowerMeters),
-                        rules.StationPower(GroundStationTemplate.PAD_RANGE_POWER_METERS)) / 1000, .001, "Range to ground");
+                    Near(Value(rows, i + "/ground"), ExpectedGroundKm(antenna, rules), .001, "Range to ground");
+                // Exercise both rules on the same real antenna without editing the running universe.
+                var range = Mod.Assembly.GetType("Blueprint.EquipmentCapture", true)!
+                    .GetMethod("GroundRangeKm", BindingFlags.Static | BindingFlags.NonPublic)!;
+                foreach (bool enabled in new[] { false, true })
+                {
+                    var probe = rules with { LinkBudget = enabled, RangeScale = 5, GroundStationScale = .5f };
+                    double km = (double)range.Invoke(null, [antenna, probe])!;
+                    Near(km, ExpectedGroundKm(antenna, probe), .001, "Ground range with LinkBudget=" + enabled);
+                    evidence.Add(new { craft = crafts[index], antenna = antenna.TemplateId, linkBudget = enabled, groundKm = km });
+                }
                 i++;
             }
         }

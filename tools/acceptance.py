@@ -180,6 +180,21 @@ def main(argv=None):
         export_settings.write_text(
             json.dumps({"Folder": str(export_destination)}), encoding="utf-8"
         )
+    # The first-use dialogs take precedence over placement dialogs. Start new
+    # automated fixtures with PC logging off and the controls guide dismissed.
+    preferences = workspace_path(root, instance / "PawPrints/Logos/title-settings.json")
+    if not preferences.exists():
+        preferences.parent.mkdir(parents=True, exist_ok=True)
+        with preferences.open("x", encoding="utf-8") as file:
+            json.dump(
+                {
+                    "Data": {},
+                    "LogoFile": "",
+                    "DiagnosticChoice": -1,
+                    "HideStartupControls": True,
+                },
+                file,
+            )
     mod = instance / "mods/BlueprintAcceptance"
     mod.mkdir(parents=True, exist_ok=True)
     shutil.copy2(

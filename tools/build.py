@@ -39,9 +39,13 @@ project = root
 game = game_dir()
 if not args.stage:
     assert_no_game()
-expected = "1580B79945F28ABDCDBFAACA8124C3CC605CEF62E7CE9F36E98CBD6FA621568B"
+expected = "66C4BF2F5B3CF269A9082D8B8F33150570179A27F31B8B7E7C1A4CAF25EEF238"
 if hashlib.sha256((game / "KSA.dll").read_bytes()).hexdigest().upper() != expected:
     raise SystemExit("Installed KSA changed. Inspect the new build before packaging.")
+version = re.search(
+    r'const\s+string\s+Version\s*=\s*"([^"]+)"',
+    (project / "src/Rendering/PageLayout.cs").read_text(),
+).group(1)
 subprocess.run(
     [
         "dotnet",
@@ -49,6 +53,8 @@ subprocess.run(
         str(project / "src/PawPrints.csproj"),
         "-c",
         "Release",
+        f"-p:Version={version}",
+        "-p:IncludeSourceRevisionInInformationalVersion=false",
         "-p:RestoreLockedMode=true",
         "-p:PawPrintsPortableRendering=true",
         "-p:RuntimeIdentifier=linux-x64",
@@ -116,10 +122,6 @@ for name in (
     "LICENSE",
 ):
     shutil.copy2(project / name, package / name)
-version = re.search(
-    r'const\s+string\s+Version\s*=\s*"([^"]+)"',
-    (project / "src/Rendering/PageLayout.cs").read_text(),
-).group(1)
 archive = project / f"dist/PawPrints-{version}-preview"
 shutil.make_archive(str(archive), "zip", package.parent, package.name)
 print("Packaged:", str(archive) + ".zip")

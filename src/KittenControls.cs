@@ -116,68 +116,6 @@ public sealed partial class BlueprintMod
     }
 
 
-    static void DrawKittenControls()
-    {
-        if (!ImGui.CollapsingHeader("Scale references"u8))
-            return;
-        if (sheet == null || document == null)
-        {
-            PrintUiText.Wrapped("Generate a PawPrint first.");
-            return;
-        }
-        ImGui.BeginDisabled(ControlsLocked || !PrintIsCurrent);
-        try
-        {
-            var kittens = document.Scene.Kittens;
-            if (kittens.Length > 0)
-            {
-                int index = Array.FindIndex(kittens, k => k.Id == selectedKitten);
-                ImGui.SetNextItemWidth(-1);
-                if (ImGui.Combo("##Select kitten"u8, ref index, kittens.Select(k => $"{k.Kind} {k.Id} / {(DrawingPlacements.Names[k.View])}").ToArray(), kittens.Length) && index >= 0)
-                {
-                    SelectLabel(-1);
-                    SelectDetail(-1);
-                    selectedText = selectedTable = -1;
-                    selectedKitten = kittens[index].Id;
-                    kittenView = kittens[index].View;
-                    kittenStyle = kittens[index].Outline ? 1 : 0;
-                    referenceKind = (int)kittens[index].Kind;
-                }
-            }
-            ImGui.SetNextItemWidth(-1);
-            ImGui.Combo("##Reference kind", ref referenceKind, new[] { "Kitten", "Banana (40 cm)" }, 2);
-            ImGui.SetNextItemWidth(-1);
-            ImGui.Combo("##Kitten projection"u8, ref kittenView, DrawingPlacements.Names, DrawingPlacements.Names.Length);
-            ImGui.SetNextItemWidth(-1);
-            ImGui.Combo("##Kitten style"u8, ref kittenStyle, new[] { "Solid silhouette", "Blueprint outline" }, 2);
-            ImGui.BeginDisabled(kittens.Length >= 4);
-            if (ImGui.Button(referenceKind == 0 ? "Add kitten" : "Add banana"))
-            {
-                int id = kittens.Select(k => k.Id).DefaultIfEmpty(0).Max() + 1;
-                selectedKitten = id;
-                var area = FrameLayout.Area(sheet.Options);
-                BeginKitten(new(id, kittenView, area.X + 80 + kittens.Length * 120, area.Bottom - 160, kittenStyle == 1, (ScaleReferenceKind)referenceKind));
-            }
-            ImGui.EndDisabled();
-            if (kittens.Any(k => k.Id == selectedKitten))
-            {
-                if (ImGui.Button("Apply reference style/view"))
-                    QueueKittens(kittens.Select(k => k.Id == selectedKitten ? k with { View = kittenView, Outline = kittenStyle == 1, Kind = (ScaleReferenceKind)referenceKind, SourceView = null, Axes = null } : k).ToArray());
-                if (ImGui.Button("Flip left / right"u8))
-                    FlipReference(selectedKitten, true);
-                ImGui.SameLine();
-                if (ImGui.Button("Flip up / down"u8))
-                    FlipReference(selectedKitten, false);
-                if (ImGui.Button("Remove reference"))
-                    DeleteReference(selectedKitten);
-            }
-            PrintUiText.Wrapped(referenceKind == 0 ? "Helmet-free kitten body at the main drawing scale." : "Upright 40 cm banana, tip to tip, at the main drawing scale.");
-            PrintUiText.Wrapped("Drag to position. Right-click a view to place a matching kitten. Undo/Redo supported.");
-        }
-        finally { ImGui.EndDisabled(); }
-    }
-
-
     static bool DrawKittenCanvas(Vec point, float factor, float2 origin, bool hovered, bool editable)
     {
         if (!editable)

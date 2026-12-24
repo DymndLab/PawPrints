@@ -9,10 +9,8 @@ namespace Blueprint;
 
 public sealed partial class BlueprintMod
 {
-    static readonly string[] LayoutNames = ["Single view", "Orthographic", "Engineering sheet"];
     static readonly string[] TipNames = ["Dot", "Filled triangle", "Outline triangle", "None"];
     static readonly string[] LineNames = ["Dotted", "Dashed", "Solid"];
-    static readonly string[] FitNames = ["Fit page", "Fit width", "Actual pixels"];
     static int defaultLine, defaultTip, placeKind, previewFit, pageOrientation = 3, pageAspect, brand = 2;
     static ImInputString? noteBuffer;
     static ImInputString noteText => noteBuffer ??= new(DrawingSchemas.MaxBytes + 1);
@@ -286,128 +284,6 @@ public sealed partial class BlueprintMod
         ImGui.SetNextItemWidth(-1);
         ImGui.Combo("##ArchivalWear"u8, ref archivalWear, WearNames, WearNames.Length);
         ImGui.EndDisabled();
-    }
-
-
-    static void DrawMarksControls()
-    {
-        bool current = sheet != null && PrintIsCurrent;
-        if (document != null)
-        {
-            ImGui.Separator();
-            ImGui.Text("Annotations");
-            PrintUiText.Wrapped("Hover to highlight; drag to place the chosen annotation. Right-click a part for actions, or to cancel an active placement. Manual crossings and overlaps are allowed.");
-            if ((pendingLabel != null || flagnotePlacement != null) && ImGui.Button("Cancel placement"u8))
-            {
-                CancelPlacement();
-                status = "Placement cancelled.";
-            }
-            ImGui.BeginDisabled(ControlsLocked || !current);
-            var repeated = document.Labels.Where(l => !l.FlagNote && l.Key == null && LabelQuantities.Count(document.Scene, l.ViewId, l.PartId) > 1).ToArray();
-            if (repeated.Length > 0)
-            {
-                bool allQuantities = repeated.All(l => l.ShowQuantity);
-                if (ImGui.Checkbox("QTY on repeated parts"u8, ref allQuantities))
-                {
-                    var ids = repeated.Select(l => l.Id).ToHashSet();
-                    var changed = document.Labels.Select(l => ids.Contains(l.Id) ? LabelQuantities.Set(document.Scene, l, allQuantities) : l with { ManualPlacement = true }).ToArray();
-                    if (document.Apply(changed, out var reason))
-                        Repaint();
-                    else
-                        ReportFailure(reason);
-                }
-            }
-            ImGui.BeginDisabled(!document.CanUndo);
-            if (ImGui.Button("Undo"u8))
-            {
-                document.Undo();
-                SelectLabel(-1);
-                Repaint();
-            }
-            ImGui.EndDisabled();
-            ImGui.SameLine();
-            ImGui.BeginDisabled(!document.CanRedo);
-            if (ImGui.Button("Redo"u8))
-            {
-                document.Redo();
-                SelectLabel(-1);
-                Repaint();
-            }
-            ImGui.EndDisabled();
-            if (document.Labels.Length > 0)
-            {
-                var items = document.Labels.Select(l => $"{SheetLayout.ViewName(l.ViewId)} / {l.Text}" + (l.Visible ? "" : " (hidden)")).ToArray();
-                int index = Array.FindIndex(document.Labels, l => l.Id == selectedLabel);
-                ImGui.SetNextItemWidth(-1);
-                if (ImGui.Combo("##Select label"u8, ref index, items, items.Length) && index >= 0)
-                    SelectLabel(document.Labels[index].Id);
-            }
-            var selected = document.Labels.FirstOrDefault(l => l.Id == selectedLabel);
-            if (selected != null)
-            {
-                PrintUiText.Wrapped("Part: " + document.Scene.Parts.Single(p => p.Id == selected.PartId).Name);
-                if (!selected.FlagNote && selected.Key == null && LabelQuantities.Count(document.Scene, selected.ViewId, selected.PartId) > 1)
-                {
-                    bool qty = selected.ShowQuantity;
-                    if (ImGui.Checkbox("Show QTY on this label"u8, ref qty))
-                        ChangeLabel(LabelQuantities.Set(document.Scene, selected, qty));
-                }
-                if (selected.Key != null && !selected.FlagNote)
-                    PrintUiText.Wrapped("Key " + selected.Key + " uses the catalog part name.");
-                else
-                {
-                    ImGui.SetNextItemWidth(-1);
-                    ImGui.InputText("##Label text"u8, labelText);
-                    if (ImGui.Button("Apply text"u8))
-                    {
-                        string clean = AnnotationText.Clean(labelText.ToString(), selected.FlagNote ? int.MaxValue : 80);
-                        if (clean.Length == 0)
-                            ReportFailure("Enter a label name.");
-                        else
-                            ChangeLabel(selected with
-                            {
-                                Text = clean
-                            });
-                    }
-                }
-                bool shown = selected.Visible;
-                if (ImGui.Checkbox("Visible", ref shown))
-                    ChangeLabel(selected with
-                    {
-                        Visible = shown
-                    });
-                if (ImGui.CollapsingHeader("This label's style"u8))
-                {
-                    int tip = (int)selected.Tip;
-                    ImGui.SetNextItemWidth(-1);
-                    if (ImGui.Combo("##Endpoint"u8, ref tip, TipNames, TipNames.Length))
-                        ChangeLabel(selected with
-                        {
-                            Tip = (LeaderTip)tip
-                        });
-                    int line = (int)selected.Line;
-                    ImGui.SetNextItemWidth(-1);
-                    if (ImGui.Combo("##Leader line"u8, ref line, LineNames, LineNames.Length))
-                        ChangeLabel(selected with
-                        {
-                            Line = (LeaderLine)line
-                        });
-                }
-                if ((selected.Attachment != null || selected.Socket != null) && ImGui.Button("Automatic leader"u8))
-                    ChangeLabel(selected with
-                    {
-                        Attachment = null,
-                        Socket = null,
-                        AttachmentPinned = false
-                    });
-                if (ImGui.Button("Delete label"u8) && document.Delete(selected.Id, out _))
-                {
-                    SelectLabel(-1);
-                    Repaint();
-                }
-            }
-            ImGui.EndDisabled();
-        }
     }
 
 

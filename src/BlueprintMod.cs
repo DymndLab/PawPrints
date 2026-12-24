@@ -15,12 +15,11 @@ namespace Blueprint;
 public sealed partial class BlueprintMod
 {
     const string Owner = "blueprint.exporter.5801";
-    public const string SupportedHash = "1580B79945F28ABDCDBFAACA8124C3CC605CEF62E7CE9F36E98CBD6FA621568B";
-    public const string SupportedLinuxHash = "B08DB72160C0210B584BB67C197858DFAF2F23B87C50FEC197D000A26F4A9C81";
-    const string SupportedBuild = "2026.12.7.6067";
+    public const string SupportedHash = "66C4BF2F5B3CF269A9082D8B8F33150570179A27F31B8B7E7C1A4CAF25EEF238";
+    public const string SupportedLinuxHash = "1E166FE6A96486E30901C2F5496289E9CA3093DA8E912FF7B821BCC0E8A2D438";
+    const string SupportedBuild = "2026.12.16.6121";
     static readonly string[] Views = ["Three-quarter", "Front", "Side", "Top", "Isometric"];
     static readonly string[] Themes = ["Blue", "White", "Cream", "Charcoal"];
-    static readonly string[] GridWeights = ["Uniform", "Every 5 squares", "Every 5 and 10 squares"];
     Harmony? harmony;
     static bool enabled, open;
     static VehicleEditor? workspaceEditor;
